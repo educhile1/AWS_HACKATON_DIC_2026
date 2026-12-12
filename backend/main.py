@@ -8,11 +8,14 @@ disco, repositorio intercambiable JSON/DynamoDB y handler Mangum para AWS Lambda
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import uuid
 from pathlib import Path
 from typing import Any, Literal
+
+logger = logging.getLogger(__name__)
 
 from fastapi import (
     Depends,
@@ -142,7 +145,7 @@ def _validar_imagen_subida(content: bytes, content_type: str | None) -> str:
 
 
 def _guardar_imagen(nombre_archivo: str, raw_bytes: bytes, content_type: str | None) -> str:
-    """Guarda en S3 si existe `UPLOADS_BUCKET`; en local escribe en `ALIMENTOS_UPLOADS_DIR`."""
+    """Guarda en S3 privado (`s3://...`) si existe `UPLOADS_BUCKET`; en local escribe en disco."""
     bucket = os.getenv("UPLOADS_BUCKET", "").strip()
     if bucket:
         import boto3  # noqa: WPS433
@@ -156,13 +159,52 @@ def _guardar_imagen(nombre_archivo: str, raw_bytes: bytes, content_type: str | N
             Body=raw_bytes,
             ContentType=content_type or "image/jpeg",
         )
-        return f"https://{bucket}.s3.{region}.amazonaws.com/{key}"
+        return f"s3://{bucket}/{key}"
 
     destino = ALIMENTOS_UPLOADS_DIR / nombre_archivo
     destino.parent.mkdir(parents=True, exist_ok=True)
     with destino.open("wb") as buffer:
         buffer.write(raw_bytes)
     return f"/uploads/alimentos/{nombre_archivo}"
+
+
+def _resolver_imagen_url(imagen_url: str | None) -> str:
+    """Convierte URIs `s3://bucket/key` en Presigned GET URLs; respeta rutas locales y HTTPS."""
+    url = (imagen_url or "").strip()
+    if not url or not url.startswith("s3://"):
+        return url
+    try:
+        import boto3  # noqa: WPS433
+
+        sin_prefijo = url[5:]
+        bucket, key = sin_prefijo.split("/", 1)
+        region = os.getenv("AWS_REGION", "us-east-1")
+        s3 = boto3.client("s3", region_name=region)
+        return s3.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": bucket, "Key": key},
+            ExpiresIn=3600,
+        )
+    except Exception:
+        logger.exception("No se pudo generar Presigned GET URL para '%s'", url)
+        return "/uploads/alimentos/almuerzo_casero.svg"
+
+
+def _serializar_oferta_alimento(oferta: dict[str, Any]) -> dict[str, Any]:
+    """Devuelve copia de una oferta con `imagen_url` resuelta (Presigned URL o ruta local)."""
+    copia = dict(oferta)
+    copia["imagen_url"] = _resolver_imagen_url(copia.get("imagen_url"))
+    return copia
+
+
+def _estado_publico_resuelto() -> dict[str, Any]:
+    """Obtiene estado público y resuelve Presigned URLs en `ofertas_alimentos` si aplica."""
+    estado = repo.obtener_estado_publico()
+    if "ofertas_alimentos" in estado:
+        estado["ofertas_alimentos"] = [
+            _serializar_oferta_alimento(o) for o in estado["ofertas_alimentos"]
+        ]
+    return estado
 
 
 def usuario_autenticado_opcional(
@@ -437,7 +479,7 @@ def health() -> dict[str, str]:
 @app.get("/api/estado-comunidad")
 def obtener_estado_comunidad() -> dict[str, Any]:
     """Retorna el estado público de la red vecinal (sin teléfonos, salud ni PINs)."""
-    return repo.obtener_estado_publico()
+    return _estado_publico_resuelto()
 
 
 # --- Autenticación Ligera (PIN + Bearer Token HMAC) ---
@@ -459,8 +501,11 @@ def login(payload: LoginRequest) -> dict[str, Any]:
 
 
 @app.get("/api/auth/me")
-def me(usuario: dict[str, Any] | None = Depends(usuario_autenticado_opcional)) -> dict[str, Any]:
-    """Retorna el usuario autenticado por token Bearer (o `autenticado: false` si no hay token)."""
+def me(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    """Verifica el token Bearer sin bloquear con 401 si no hay sesión activa."""
+    token = extraer_bearer(authorization)
+    payload = verificar_token(token)
+    usuario = repo.obtener_usuario(payload["sub"]) if payload and payload.get("sub") else None
     if usuario is None:
         return {"autenticado": False, "usuario": None}
     return {"autenticado": True, "usuario": _sanitizar_usuario(usuario)}
@@ -706,7 +751,10 @@ def listar_alimentos(
     radio_metros: int | None = None,
 ) -> dict[str, Any]:
     """Lista las ofertas de comida disponibles con distancia, vigencia y tiempo caminando."""
-    ofertas = repo.listar_ofertas_alimentos(lat=lat, lng=lng, radio_metros=radio_metros)
+    ofertas = [
+        _serializar_oferta_alimento(o)
+        for o in repo.listar_ofertas_alimentos(lat=lat, lng=lng, radio_metros=radio_metros)
+    ]
     return {"ofertas": ofertas, "total": len(ofertas)}
 
 
@@ -801,10 +849,10 @@ async def publicar_alimento(
 
     return {
         "status": "ok",
-        "oferta": oferta,
+        "oferta": _serializar_oferta_alimento(oferta),
         "notificaciones_generadas": notificaciones,
         "sagemaker_raw": sagemaker_raw,
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 

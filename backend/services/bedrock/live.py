@@ -8,8 +8,11 @@ toda respuesta se valida; ante cualquier error se vuelve al motor local sin romp
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 PILARES_VALIDOS = ("Cuidado Mayor", "Mesa Compartida", "Manos del Barrio")
 
@@ -20,7 +23,7 @@ SYSTEM_PROMPT = (
 
 
 def _modelo() -> str:
-    return os.getenv("BEDROCK_MODEL_ID", "anthropic.claude-3-5-sonnet-20240620-v1:0")
+    return os.getenv("BEDROCK_MODEL_ID", "us.amazon.nova-lite-v1:0")
 
 
 def _cliente() -> Any:
@@ -127,6 +130,7 @@ def refinar_plan(
             return None
         return {"resumen_ejecutivo": resumen.strip()[:600], "mensajes": mensajes_ok}
     except Exception:
+        logger.exception("Error invocando Amazon Bedrock (%s) en refinar_plan", _modelo())
         return None
 
 
@@ -144,4 +148,5 @@ def clasificar_pilares(texto: str, cliente: Any = None) -> list[str] | None:
         pilares = [p for p in data["pilares"] if p in PILARES_VALIDOS]
         return list(dict.fromkeys(pilares)) or None
     except Exception:
+        logger.exception("Error invocando Amazon Bedrock (%s) en clasificar_pilares", _modelo())
         return None

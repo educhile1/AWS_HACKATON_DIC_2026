@@ -20,7 +20,7 @@ Parameters:
     Default: nexovecinal-predictivo-prod
   BedrockModelId:
     Type: String
-    Default: anthropic.claude-3-5-sonnet-20240620-v1:0
+    Default: us.amazon.nova-lite-v1:0
   CorsOrigins:
     Type: String
     Default: https://nexovecinal.example.com
@@ -36,6 +36,11 @@ Resources:
     Type: AWS::S3::Bucket
     Properties:
       BucketName: !Sub 'nexovecinal-alimentos-${EnvironmentName}-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
       CorsConfiguration:
         CorsRules:
           - AllowedHeaders: ['*']

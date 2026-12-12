@@ -63,10 +63,19 @@ flowchart LR
 
 ---
 
-## Cómo Ejecutar, Probar y Reiniciar en Local
+## Cómo Ejecutar, Probar y Desplegar
 
 - **Arranque automático (Windows):** `.\start_local.ps1` (o `API_PORT=8001 WEB_PORT=5174 .\start_local.ps1`).
 - **Arranque automático (Linux/macOS):** `./start_local.sh`.
+- **Instalación manual backend local (con entrenamiento ML):**
+  ```powershell
+  pip install -r backend/requirements-ml-local.txt
+  ```
+- **Empaquetado Serverless en AWS (Lambda liviano < 50 MB con `requirements.txt`):**
+  ```bash
+  sam build -t infra/template.yaml
+  sam deploy --guided
+  ```
 - **Reiniciar datos de demo:** Botón **Reiniciar Demo** en Perfil / `/arquitecto` o `POST /api/demo/reiniciar` (restaura `backend/data/comunidad_db.json` desde `comunidad_db.seed.json`).
 - **Ejecutar pruebas automatizadas (`pytest`):**
   ```powershell

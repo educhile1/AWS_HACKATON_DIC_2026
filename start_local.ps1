@@ -35,7 +35,7 @@ if (-not (Test-Path $VenvPython)) {
 Write-Host "[2/4] Verificando dependencias Python..."
 & $VenvPython -c "import fastapi, uvicorn, sklearn, pandas, joblib" 2>$null
 if ($LASTEXITCODE -ne 0) {
-    & $VenvPython -m pip install -r (Join-Path $BackendDir "requirements.txt")
+    & $VenvPython -m pip install -r (Join-Path $BackendDir "requirements-ml-local.txt")
 }
 
 $ModelPath = Join-Path $BackendDir "ml\modelo_comunitario.joblib"

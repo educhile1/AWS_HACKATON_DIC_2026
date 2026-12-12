@@ -44,7 +44,7 @@ fi
 
 echo "[2/4] Verificando dependencias Python..."
 if ! "$VENV_PY" -c "import fastapi, uvicorn, sklearn, pandas, joblib" >/dev/null 2>&1; then
-  "$VENV_PY" -m pip install -r "$BACKEND_DIR/requirements.txt"
+  "$VENV_PY" -m pip install -r "$BACKEND_DIR/requirements-ml-local.txt"
 fi
 
 if [ ! -f "$BACKEND_DIR/ml/modelo_comunitario.joblib" ]; then

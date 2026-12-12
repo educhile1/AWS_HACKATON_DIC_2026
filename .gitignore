@@ -4,12 +4,14 @@ backend/.venv/
 venv/
 env/
 
-# Artefactos Python y pytest
+# Artefactos Python, ML entrenado y pytest
 **/__pycache__/
 *.py[cod]
 *$py.class
 *.egg-info/
+*.joblib
 .pytest_cache/
+temp_audit/
 
 # Estado de ejecución local (se restaura desde comunidad_db.seed.json)
 backend/data/comunidad_db.json
@@ -17,18 +19,24 @@ backend/data/nexovecinal.db
 backend/data/nexovecinal.db-*
 backend/uploads/alimentos/comida-*
 
-# Paquete de exportación AWS generado localmente
+# AWS SAM / Serverless y exportaciones locales
+.aws-sam/
+samconfig.toml
 infra/exports/*
 !infra/exports/.gitkeep
 
 # Frontend Node / Vite
 frontend/node_modules/
+node_modules/
 frontend/dist/
 frontend/.vite/
 
 # Variables de entorno y temporales
 .env
 .env.local
+.env.*.local
 *.log
 .DS_Store
 Thumbs.db
+
+*.zip

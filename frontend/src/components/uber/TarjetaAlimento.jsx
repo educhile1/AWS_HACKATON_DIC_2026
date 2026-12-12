@@ -1,5 +1,5 @@
 import { Clock, MapPin, Star, Utensils } from 'lucide-react'
-import { API_BASE } from '../../services/api'
+import { resolveAssetUrl } from '../../services/api'
 
 export default function TarjetaAlimento({ oferta, onSolicitar, requestingId }) {
   const esGratis = oferta.modalidad === 'gratis'
@@ -11,9 +11,7 @@ export default function TarjetaAlimento({ oferta, onSolicitar, requestingId }) {
   const bloqueada = agotada || vencida
   const isBusy = requestingId === oferta.id
 
-  const imgSrc = oferta.imagen_url?.startsWith('http')
-    ? oferta.imagen_url
-    : `${API_BASE}${oferta.imagen_url || '/uploads/alimentos/almuerzo_casero.svg'}`
+  const imgSrc = resolveAssetUrl(oferta.imagen_url)
 
   return (
     <article

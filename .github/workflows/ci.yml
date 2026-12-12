@@ -17,7 +17,7 @@ jobs:
       - name: Instalar dependencias backend y dev
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+          pip install -r backend/requirements-ml-local.txt -r backend/requirements-dev.txt
       - name: Ejecutar pytest
         run: pytest backend/tests -q
 

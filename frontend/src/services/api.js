@@ -1,4 +1,17 @@
-export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+export const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(
+  /\/+$/,
+  ''
+)
+
+export function resolveAssetUrl(url, fallback = '/uploads/alimentos/almuerzo_casero.svg') {
+  const target = (url || fallback || '').trim()
+  if (!target) return ''
+  if (/^(https?:|data:|blob:)/i.test(target)) {
+    return target
+  }
+  const normalizedPath = target.startsWith('/') ? target : `/${target}`
+  return `${API_BASE}${normalizedPath}`
+}
 
 async function request(path, options = {}) {
   const isFormData = options.body instanceof FormData
