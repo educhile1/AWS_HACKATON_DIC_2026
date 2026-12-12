@@ -139,3 +139,55 @@ def test_auth_obligatorio_no_bloquea_login_demo_ni_me(
     assert r_me_auth.status_code == 200
     assert r_me_auth.json()["autenticado"] is True
     assert r_me_auth.json()["usuario"]["id"] == "usr-02"
+
+
+def test_moderacion_rekognition_aprobacion_y_rechazo(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """En local marca `aprobada_local`; en AWS usa Rekognition y rechaza si detecta etiquetas."""
+    valid_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+
+    # 1. Local sin Rekognition
+    monkeypatch.delenv("REKOGNITION_ENABLED", raising=False)
+    monkeypatch.delenv("UPLOADS_BUCKET", raising=False)
+    r_loc = client.post(
+        "/api/alimentos",
+        data={"titulo": "Sopaipillas caseras"},
+        files={"imagen": ("sopaipillas.png", io.BytesIO(valid_png), "image/png")},
+    )
+    assert r_loc.status_code == 200
+    assert r_loc.json()["oferta"]["moderacion_estado"] == "aprobada_local"
+
+    # 2. AWS Rekognition aprobada y rechazada
+    monkeypatch.setenv("REKOGNITION_ENABLED", "true")
+    labels_to_return: list[dict] = []
+
+    class FakeRekognitionClient:
+        def detect_moderation_labels(self, **kwargs):
+            return {"ModerationLabels": list(labels_to_return)}
+
+    class FakeBoto3Rek:
+        @staticmethod
+        def client(service_name, region_name=None):
+            assert service_name == "rekognition"
+            return FakeRekognitionClient()
+
+    monkeypatch.setitem(sys.modules, "boto3", FakeBoto3Rek)
+
+    r_ok = client.post(
+        "/api/alimentos",
+        data={"titulo": "Queque de naranja"},
+        files={"imagen": ("queque.png", io.BytesIO(valid_png), "image/png")},
+    )
+    assert r_ok.status_code == 200
+    assert r_ok.json()["oferta"]["moderacion_estado"] == "aprobada_rekognition"
+
+    labels_to_return = [{"Name": "Explicit Nudity", "Confidence": 98.5}]
+    r_bad = client.post(
+        "/api/alimentos",
+        data={"titulo": "Imagen inapropiada"},
+        files={"imagen": ("bad.png", io.BytesIO(valid_png), "image/png")},
+    )
+    assert r_bad.status_code == 400
+    assert "rekognition" in r_bad.json()["detail"].lower()
+

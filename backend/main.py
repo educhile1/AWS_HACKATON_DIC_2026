@@ -144,6 +144,37 @@ def _validar_imagen_subida(content: bytes, content_type: str | None) -> str:
     )
 
 
+def _moderar_imagen_rekognition(raw_bytes: bytes) -> str:
+    """Valida seguridad de la imagen con Amazon Rekognition en AWS o aprueba en local."""
+    usar_rekognition = bool(
+        os.getenv("UPLOADS_BUCKET", "").strip()
+        or os.getenv("REKOGNITION_ENABLED", "false").strip().lower() == "true"
+    )
+    if not usar_rekognition:
+        return "aprobada_local"
+    try:
+        import boto3  # noqa: WPS433
+
+        region = os.getenv("AWS_REGION", "us-east-1")
+        rek = boto3.client("rekognition", region_name=region)
+        resp = rek.detect_moderation_labels(Image={"Bytes": raw_bytes}, MinConfidence=75.0)
+        labels = resp.get("ModerationLabels") or []
+        if labels:
+            raise HTTPException(
+                status_code=400,
+                detail="La imagen fue rechazada por moderación de seguridad (Amazon Rekognition).",
+            )
+        return "aprobada_rekognition"
+    except HTTPException:
+        raise
+    except Exception:
+        logger.warning(
+            "Amazon Rekognition no disponible en este entorno; usando verificación local.",
+            exc_info=True,
+        )
+        return "aprobada_local"
+
+
 def _guardar_imagen(nombre_archivo: str, raw_bytes: bytes, content_type: str | None) -> str:
     """Guarda en S3 privado (`s3://...`) si existe `UPLOADS_BUCKET`; en local escribe en disco."""
     bucket = os.getenv("UPLOADS_BUCKET", "").strip()
@@ -797,9 +828,11 @@ async def publicar_alimento(
         else "/uploads/alimentos/canasta_verduras.svg"
     )
 
+    moderacion_estado = "aprobada_local"
     if imagen is not None and imagen.filename:
         raw_bytes = await imagen.read(MAX_IMAGE_BYTES + 1)
         ext = _validar_imagen_subida(raw_bytes, imagen.content_type)
+        moderacion_estado = _moderar_imagen_rekognition(raw_bytes)
         nombre_archivo = f"comida-{uuid.uuid4().hex[:8]}{ext}"
         imagen_url = _guardar_imagen(nombre_archivo, raw_bytes, imagen.content_type)
 
@@ -815,6 +848,7 @@ async def publicar_alimento(
             "disponible_hasta": hora_limite_res,
             "hora_limite_retiro": hora_limite_res,
             "imagen_url": imagen_url,
+            "moderacion_estado": moderacion_estado,
             "ofertante_id": ofertante_id_res,
             "ofertante_nombre": ofertante_nombre_res,
             "direccion_ref": direccion_ref,

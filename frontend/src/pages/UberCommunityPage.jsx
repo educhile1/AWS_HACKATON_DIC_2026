@@ -186,6 +186,7 @@ export default function UberCommunityPage({
           ofertasTrabajo={ofertasTrabajo}
           adultosMayores={adultosMayores}
           voluntarios={voluntarios}
+          comunidad={comunidad}
           usuarioActual={usuarioActual}
           radioMetros={radioMetros}
           onSelectPunto={onSelectPunto}

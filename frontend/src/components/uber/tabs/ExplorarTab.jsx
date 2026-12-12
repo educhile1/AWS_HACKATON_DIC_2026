@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Crosshair, HeartHandshake, History, MapPin, RefreshCw, Search, Star } from 'lucide-react'
 import TarjetaAlimento from '../TarjetaAlimento'
 import TarjetaTrabajo from '../TarjetaTrabajo'
+import { calcularKpisComunidad } from '../../../utils/impacto'
 
 const CALLES_LOCALES = [
   { label: 'Avenida Italia #1310, Providencia', lat: -33.4474, lng: -70.6253 },
@@ -19,6 +20,7 @@ export default function ExplorarTab({
   ofertasTrabajo = [],
   adultosMayores = [],
   voluntarios = [],
+  comunidad = null,
   usuarioActual,
   radioMetros,
   onSelectPunto,
@@ -99,8 +101,30 @@ export default function ExplorarTab({
     }
   }
 
+  const kpis = calcularKpisComunidad(comunidad)
+
   return (
     <div className="space-y-3.5">
+      {/* Franja compacta de Impacto Comunitario en Vivo */}
+      <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-2 text-center">
+        <div>
+          <p className="text-xs font-extrabold text-emerald-700">{kpis.racionesCompartidas}</p>
+          <p className="text-[10px] font-semibold text-slate-600">Raciones</p>
+        </div>
+        <div>
+          <p className="text-xs font-extrabold text-rose-700">{kpis.adultosAcompanados}</p>
+          <p className="text-[10px] font-semibold text-slate-600">Mayores</p>
+        </div>
+        <div>
+          <p className="text-xs font-extrabold text-indigo-700">{kpis.oficiosTrabajos}</p>
+          <p className="text-[10px] font-semibold text-slate-600">Oficios</p>
+        </div>
+        <div>
+          <p className="text-xs font-extrabold text-amber-700">★ {kpis.promedioConfianza}</p>
+          <p className="text-[10px] font-semibold text-slate-600">Confianza</p>
+        </div>
+      </div>
+
       {/* Buscador de calle + Mi GPS */}
       <form onSubmit={handleBuscarCalle} className="flex items-center gap-1.5">
         <div className="relative flex-1">

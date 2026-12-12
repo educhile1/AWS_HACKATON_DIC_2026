@@ -431,6 +431,7 @@ class ComunidadRepository:
             hora_limite = copia.get("hora_limite_retiro") or copia.get("disponible_hasta") or "20:30"
             copia["disponible_hasta"] = hora_limite
             copia["hora_limite_retiro"] = hora_limite
+            copia["moderacion_estado"] = copia.get("moderacion_estado") or "aprobada_local"
             vigente, restantes = calcular_vigencia(hora_limite)
             copia["vigente"] = vigente
             copia["minutos_restantes"] = restantes
@@ -473,6 +474,7 @@ class ComunidadRepository:
                 "precio_simbolico": precio,
                 "estado_alimento": datos.get("estado_alimento", "lista_para_servir"),
                 "imagen_url": datos.get("imagen_url") or "/uploads/alimentos/almuerzo_casero.svg",
+                "moderacion_estado": datos.get("moderacion_estado") or "aprobada_local",
                 "ofertante_id": ofertante_id or "usr-anon",
                 "ofertante_nombre": datos.get("ofertante_nombre")
                 or (ofertante["nombre"] if ofertante else "Vecino ofertante"),

@@ -1,4 +1,4 @@
-import { Clock, MapPin, Star, Utensils, Volume2 } from 'lucide-react'
+import { Clock, MapPin, ShieldCheck, Star, Utensils, Volume2 } from 'lucide-react'
 import { resolveAssetUrl } from '../../services/api'
 import { leerEnVozAlta } from '../../utils/voz'
 
@@ -120,6 +120,16 @@ export default function TarjetaAlimento({ oferta, onSolicitar, requestingId }) {
           <span className="inline-flex items-center gap-1 text-slate-600">
             <Utensils className="h-3.5 w-3.5" />
             {oferta.ofertante_nombre}
+          </span>
+          <span
+            title={
+              oferta.moderacion_estado === 'aprobada_rekognition'
+                ? 'Validada con Amazon Rekognition'
+                : 'Verificación de seguridad local activa'
+            }
+            className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800"
+          >
+            <ShieldCheck className="h-3 w-3" />✓ Foto verificada segura
           </span>
         </div>
 

@@ -1,48 +1,78 @@
-# NexoVecinal AI — Copiloto Comunitario de Apoyo Mutuo
+# NexoVecinal AI — Copiloto Comunitario Inteligente (Reto 1 AWS)
 
-> **MVP Funcional Local + Arquitectura Cloud AWS** que combina Machine Learning predictivo (**Amazon SageMaker**), IA Generativa prescriptiva (**Amazon Bedrock**) y una interfaz estilo **Uber / Uber Eats** en tiempo real.
-
----
-
-## El Problema y los 3 Pilares
-
-| Pilar | Objetivo | Ejemplos de acción |
-| :--- | :--- | :--- |
-| **1. Cuidado Mayor** | Acompañamiento, compras y recordatorios para adultos mayores | Retiro de medicamentos, visita preventiva por lluvia/frío, lectura en voz alta y Letra Grande |
-| **2. Mesa Compartida** | Rescate de excedentes en comercios y comida casera vecinal | Ofertas con foto real, vigencia (`disponible_hasta`), `GRATIS` o `BAJO COSTO` y notificaciones cercanas |
-| **3. Manos del Barrio** | Banco gratuito de tiempo, oficios y préstamo de artículos | Gasfitería, electricidad, tutorías escolares, préstamo de herramientas/artículos médicos |
-
-*(Excepción comunitaria: **Emergencias de robo, incendio, niños/animales perdidos** se difunden en general a todo el barrio sin esperar match, priorizando el resguardo de adultos mayores en la zona).*
+> **Solución Serverless para el Reto 1 (Copilotos Inteligentes: Amazon SageMaker + Amazon Bedrock).**  
+> Demuestra cómo transformar probabilidades numéricas frías de Machine Learning en emparejamientos vecinales deterministas, mensajes humanos cálidos y protocolos de resguardo en tiempo real, con una UX estilo **Uber / Uber Eats**.
 
 ---
 
-## Arquitectura (Local → AWS Cloud)
+## El Problema (Reto 1) y los 4 Flujos Comunitarios
+
+Una probabilidad estadística aislada (ej. `prob_asistencia_mayor = 0.94`) no ayuda a una vecina mayor que no puede salir con lluvia. **NexoVecinal AI** cierra esa brecha conectando:
+
+1. **Cuidado Mayor:** Acompañamiento, compras y recordatorios para adultos mayores con **Letra Grande (`min-height: 52px`)**, lectura en voz alta y **dictado por voz (`🎙️ Hablar pedido`)**.
+2. **Mesa Compartida:** Rescate de excedentes de alimentos y comida casera estilo **Uber Eats**, con control automático de `porciones_disponibles`, `hora_limite_retiro`, **Presigned URLs privadas en S3** y moderación con **Amazon Rekognition**.
+3. **Manos del Barrio & Trabajos Vecinales:** Banco de tiempo, oficios, herramientas y micro-trabajos con pago estimado e **historial verificable de calificaciones** antes de aceptar.
+4. **Emergencias Comunitarias Seguras:** Confirmación en 2 pasos al enviar, teléfonos de emergencia (`132 / 133 / 131`), botón **"Estoy a salvo"** y cierre comunitario en terreno (`≤ 2 m`).
+
+---
+
+## Arquitectura AWS Serverless
 
 ```mermaid
 flowchart LR
-    U[Vecino / Coordinador\nReact + Vite + Leaflet + PWA] -->|REST + Bearer Token| API[FastAPI + Mangum\n→ API Gateway + AWS Lambda]
-    U <-->|Eventos livianos /ws/barrio| API
-    API --> SM[sagemaker_adapter.py\nGBDT / invoke_endpoint\n→ Amazon SageMaker]
-    API --> DB[repository.py / DynamoDB\n→ Amazon DynamoDB]
-    API --> S3[uploads / S3 + Rekognition\n→ Amazon S3]
-    SM -->|Probabilidades| BR[services/bedrock/\nConverse API + Fallback\n→ Amazon Bedrock]
-    DB -->|Contexto filtrado Haversine| BR
+    Web["Amazon Amplify<br/>React 18 + Vite + Leaflet + PWA"] -->|HTTPS REST + Bearer JWT| APIGW["Amazon API Gateway (HTTP API)"]
+    Web <-->|"WebSocket /ws/barrio (local) / Polling 15s"| APIGW
+    APIGW --> Lambda["AWS Lambda (Python 3.11 + FastAPI + Mangum)"]
+
+    Lambda -->|1. Predicción contexto| SM["Amazon SageMaker<br/>(Endpoint + Fallback heurístico)"]
+    Lambda -->|2. Redacción y NLU| BR["Amazon Bedrock<br/>(Converse API / Nova Lite)"]
+    Lambda -->|3. Persistencia| DDB["Amazon DynamoDB / RDS Aurora"]
+    Lambda -->|4. Fotos privadas| S3["Amazon S3<br/>(Presigned GET URLs)"]
+    Lambda -->|5. Moderación segura| REK["Amazon Rekognition<br/>(DetectModerationLabels)"]
+    Lambda -->|6. Auth vecinos| COG["Amazon Cognito User Pool"]
 ```
 
-### Rutas de la Aplicación
-- **`/` (Experiencia Vecino — Estilo Uber / Uber Eats + PWA):** Mapa a pantalla completa con clustering, animaciones de ruta en vivo, sincronización WebSocket (`/ws/barrio`) con respaldo por polling, buscador de calles + GPS, roles duales, tarjetas de alimentos con foto y vigencia, alertas urgentes con audio/voz y calificaciones bidireccionales.
-- **`/arquitecto` (Vista Arquitecto AWS — Carga diferida `React.lazy`):** 3 Escenarios Demo, Salida Cruda SageMaker, Prompt Bedrock, métricas ML y botón **Reiniciar Demo**.
-- **`infra/template.yaml` (AWS SAM):** Despliegue serverless en API Gateway + Lambda (`main.handler` con Mangum) + DynamoDB (`REPO_BACKEND=dynamodb`) + S3 (`UPLOADS_BUCKET`) + IAM para SageMaker, Bedrock y Rekognition.
-- **Guion de 3 minutos:** ver [docs/GUION_DEMO.md](docs/GUION_DEMO.md).
+### Rutas y Artefactos Clave
+- **`/` (Experiencia Vecino — Móvil + Desktop):** Login obligatorio en 1 clic, mapa a pantalla completa, Bottom-Sheet móvil (`z-index` ordenado para `375px`), chat privado en tiempo real (sin exponer teléfonos) y seguimiento en 4 pasos.
+- **`/arquitecto` (Vista Arquitecto AWS):** Flujo visual **Paso 1 (Contexto + Geo) → Paso 2 (Amazon SageMaker) → Paso 3 (Amazon Bedrock)** con botón *"Ejecutar flujo completo de demo"*, Tablero de Impacto Comunitario en Vivo, métricas ML (dataset sintético de 2.500 registros) y exportador RDS/DynamoDB/Cognito/S3.
+- **`infra/template.yaml`:** Plantilla AWS SAM completa (`ApiGateway`, `Lambda`, `DynamoDB`, `S3 privado`, `Cognito`, `SageMaker`, `Bedrock`, `Rekognition`).
+- **Libreto de presentación (4 min 30 s):** ver [docs/GUION_DEMO.md](docs/GUION_DEMO.md).
 
 ---
 
-## Seguridad, Privacidad y Transparencia ML
+## Credenciales Ficticias de Prueba (Demo Local)
 
-- **Privacidad pública:** `GET /api/estado-comunidad` y `/api/usuarios` nunca exponen teléfonos personales, condiciones de salud, hashes de PIN ni correos completos (se enmascaran como `r***@barrio.cl`).
-- **Subida segura de imágenes:** `POST /api/alimentos` rechaza `.svg` y archivos no raster o mayores a 5 MB; `/uploads/*` responde con `X-Content-Type-Options: nosniff` y `Content-Security-Policy`.
-- **Sesión ligera:** Acceso con correo + PIN (demo: `1234` para los 5 vecinos precargados) usando token firmado PBKDF2/HMAC (`NEXO_REQUIRE_AUTH=true` en producción; en AWS reemplazable por Amazon Cognito JWT authorizer).
-- **Transparencia del modelo ML:** Las métricas mostradas en `/arquitecto` provienen de un **dataset sintético de 2.500 registros** generado con reglas conocidas (`backend/ml/train_local_model.py`). En producción se reentrena con datos históricos reales en Amazon SageMaker.
+En `/login` puedes usar las tarjetas **"Probar la app en 1 clic"** o ingresar manualmente (PIN universal de demo: `1234`):
+
+| Perfil en 1 clic | Nombre ficticio | Correo demo | Rol en el barrio |
+| :--- | :--- | :--- | :--- |
+| 👵 **Adulta Mayor** | Sra. Rosa Morales | `rosa.morales@barrio.cl` | Receptora de alimentación y acompañamiento |
+| 🚗 **Vecino Voluntario** | Matías Fuentes | `matias.oficios@barrio.cl` | Vehículo, oficios técnicos y emergencias |
+| 🍲 **Comercio / Solidario** | Carlos Riquelme | `carlos.cocina@barrio.cl` | Ofrece comidas caseras y apoyo vecinal |
+
+*(Todos los datos, teléfonos, correos y ubicaciones son ficticios para fines de demostración).*
+
+---
+
+## Cómo Ejecutar en Local y Desplegar en AWS
+
+### 1. Ejecución Local (Windows / Linux)
+- **Windows:** `.\start_local.ps1`
+- **Linux / macOS:** `./start_local.sh`
+- **Instalación manual con ML local:**
+  ```powershell
+  pip install -r backend/requirements-ml-local.txt
+  .\backend\.venv\Scripts\python.exe -m pytest backend/tests -v
+  cd frontend; npm run build
+  ```
+
+### 2. Despliegue Serverless en AWS (Lambda liviana con `requirements.txt`)
+`backend/requirements.txt` contiene únicamente el runtime ligero (`fastapi`, `mangum`, `boto3`, `pydantic`, sin `scikit-learn`/`pandas`) para cumplir holgadamente el límite de 250 MB de AWS Lambda, con respaldo heurístico automático si no hay endpoint activo:
+
+```bash
+sam build -t infra/template.yaml
+sam deploy --guided
+```
 
 ---
 
@@ -51,37 +81,9 @@ flowchart LR
 | Variable | Por defecto | Descripción |
 | :--- | :--- | :--- |
 | `BEDROCK_MODE` | `local` | `live` invoca Amazon Bedrock `converse` con fallback automático al motor local |
-| `BEDROCK_MODEL_ID` | `anthropic.claude-3-5-sonnet-20240620-v1:0` | Modelo usado por `bedrock-runtime` |
-| `SAGEMAKER_ENDPOINT_NAME` | *(vacío)* | Si se define, invoca endpoint real en `sagemaker-runtime` (con fallback local) |
-| `REPO_BACKEND` | `json` | `json` (seed local) o `dynamodb` (`ComunidadDynamoRepository`) |
-| `COMUNIDAD_TABLE` | `nexovecinal-comunidad-prod` | Tabla DynamoDB cuando `REPO_BACKEND=dynamodb` |
-| `UPLOADS_BUCKET` | *(vacío)* | Bucket S3 para fotos subidas; vacío usa disco local |
-| `CORS_ORIGINS` | `http://localhost:5173,...` | Orígenes CORS permitidos separados por coma |
-| `NEXO_REQUIRE_AUTH` | `false` | `true` exige `Authorization: Bearer` en endpoints mutantes |
-| `NEXO_SECRET` | *(clave dev)* | Secreto HMAC para firmar tokens (**cambiar obligatoriamente en producción**) |
-| `NEXO_HORA_DEMO` | *(hora real)* | Formato `HH:MM` para simular horarios en demos de vigencia |
-
----
-
-## Cómo Ejecutar, Probar y Desplegar
-
-- **Arranque automático (Windows):** `.\start_local.ps1` (o `API_PORT=8001 WEB_PORT=5174 .\start_local.ps1`).
-- **Arranque automático (Linux/macOS):** `./start_local.sh`.
-- **Instalación manual backend local (con entrenamiento ML):**
-  ```powershell
-  pip install -r backend/requirements-ml-local.txt
-  ```
-- **Empaquetado Serverless en AWS (Lambda liviano < 50 MB con `requirements.txt`):**
-  ```bash
-  sam build -t infra/template.yaml
-  sam deploy --guided
-  ```
-- **Reiniciar datos de demo:** Botón **Reiniciar Demo** en Perfil / `/arquitecto` o `POST /api/demo/reiniciar` (restaura `backend/data/comunidad_db.json` desde `comunidad_db.seed.json`).
-- **Ejecutar pruebas automatizadas (`pytest`):**
-  ```powershell
-  .\backend\.venv\Scripts\python.exe -m pytest backend/tests -q
-  ```
-- **Compilar frontend:**
-  ```powershell
-  cd frontend; npm run build
-  ```
+| `BEDROCK_MODEL_ID` | `us.amazon.nova-lite-v1:0` | Inference Profile o Model ID en `bedrock-runtime` |
+| `SAGEMAKER_ENDPOINT_NAME` | *(vacío)* | Endpoint en `sagemaker-runtime` (usa modelo local o heurística pura si falla) |
+| `REKOGNITION_ENABLED` | `false` | `true` (o `UPLOADS_BUCKET` activo) valida fotos con `detect_moderation_labels` |
+| `REPO_BACKEND` | `sqlite` | `sqlite` (local relacional FK), `json` o `dynamodb` (`ComunidadDynamoRepository`) |
+| `UPLOADS_BUCKET` | *(vacío)* | Bucket S3 privado; genera Presigned GET URLs de 3600s |
+| `NEXO_REQUIRE_AUTH` | `false` | `true` exige Bearer Token en endpoints mutantes (sin bloquear `/login`, `/me` ni `/demo-users`) |

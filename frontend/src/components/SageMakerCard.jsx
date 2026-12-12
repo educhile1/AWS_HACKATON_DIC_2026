@@ -34,9 +34,26 @@ export default function SageMakerCard({ sagemakerRaw }) {
             <Cpu className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-sm font-extrabold uppercase tracking-wide text-white">
-              Salida Cruda — Amazon SageMaker
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-extrabold uppercase tracking-wide text-white">
+                Salida Cruda — Amazon SageMaker
+              </h2>
+              <span
+                className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-extrabold uppercase ${
+                  sagemakerRaw.modo_ml === 'live'
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : sagemakerRaw.modo_ml?.includes('fallback')
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'bg-sky-500/20 text-sky-300'
+                }`}
+              >
+                {sagemakerRaw.modo_ml === 'live'
+                  ? 'LIVE'
+                  : sagemakerRaw.modo_ml?.includes('fallback')
+                    ? 'FALLBACK'
+                    : 'LOCAL'}
+              </span>
+            </div>
             <p className="font-mono text-[11px] text-slate-400">
               {sagemakerRaw.endpoint_simulado} · {sagemakerRaw.latencia_ms} ms
             </p>
