@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { Send } from 'lucide-react'
+import { Mic, MicOff, Send } from 'lucide-react'
 import FormularioAlimento from '../FormularioAlimento'
 import FormularioTrabajo from '../FormularioTrabajo'
+import { iniciarDictadoVoz, soportadoReconocimientoVoz } from '../../../utils/voz'
 
 export default function PublicarTab({
   publishMode,
@@ -20,6 +21,23 @@ export default function PublicarTab({
   loading,
 }) {
   const [reqDesc, setReqDesc] = useState('')
+  const [escuchando, setEscuchando] = useState(false)
+  const [vozMsg, setVozMsg] = useState(null)
+  const vozSoportada = soportadoReconocimientoVoz()
+
+  const handleHablarPedido = () => {
+    setVozMsg(null)
+    setEscuchando(true)
+    const rec = iniciarDictadoVoz({
+      onResult: (texto) => {
+        setReqDesc((prev) => (prev ? `${prev} ${texto}` : texto))
+        setVozMsg('Pedido transcrito por voz. Revisa y publica cuando estés listo.')
+      },
+      onError: (err) => setVozMsg(err),
+      onEnd: () => setEscuchando(false),
+    })
+    if (!rec) setEscuchando(false)
+  }
 
   const handleCrearReqSimple = async (e) => {
     e.preventDefault()
@@ -110,9 +128,32 @@ export default function PublicarTab({
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              ¿Qué necesitas en {puntoBusqueda?.direccion}?
-            </label>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="block text-xs font-bold text-slate-700">
+                ¿Qué necesitas en {puntoBusqueda?.direccion}?
+              </label>
+              <button
+                type="button"
+                onClick={handleHablarPedido}
+                disabled={escuchando}
+                aria-label="Hablar pedido usando el micrófono"
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                  escuchando
+                    ? 'border-rose-500 bg-rose-600 text-white animate-pulse'
+                    : vozSoportada
+                      ? 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                      : 'border-slate-200 bg-slate-100 text-slate-600'
+                }`}
+              >
+                {escuchando ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                {escuchando ? 'Escuchando...' : '🎙️ Hablar pedido'}
+              </button>
+            </div>
+            {vozMsg && (
+              <p className="mb-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                {vozMsg}
+              </p>
+            )}
             <textarea
               rows={3}
               required

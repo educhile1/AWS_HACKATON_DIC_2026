@@ -200,6 +200,7 @@ CREATE TABLE IF NOT EXISTS emergencias (
     requiere_aceptacion INTEGER NOT NULL DEFAULT 0,
     protocolo_json TEXT,
     adultos_mayores_en_zona_json TEXT NOT NULL DEFAULT '[]',
+    vecinos_a_salvo_json TEXT NOT NULL DEFAULT '[]',
     estado TEXT NOT NULL DEFAULT 'activa',
     creada_en TEXT,
     resuelta_en TEXT

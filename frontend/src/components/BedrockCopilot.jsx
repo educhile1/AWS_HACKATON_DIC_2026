@@ -13,8 +13,10 @@ import {
   Sparkles,
   Store,
   UserCheck,
+  Volume2,
   Wrench,
 } from 'lucide-react'
+import { leerEnVozAlta } from '../utils/voz'
 
 const PILAR_STYLES = {
   'Cuidado Mayor': {
@@ -171,6 +173,22 @@ export default function BedrockCopilot({
                     </h3>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    leerEnVozAlta(
+                      `${accion.pilar}: ${accion.titulo}. ${accion.alerta_natural}. ${
+                        nombreVolMostrar
+                          ? `Vecino asignado: ${nombreVolMostrar}, a ${distMostrar} metros.`
+                          : ''
+                      }`
+                    )
+                  }
+                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-extrabold text-amber-950 hover:bg-amber-100"
+                >
+                  <Volume2 className="h-4 w-4" />
+                  🔊 Escuchar resumen
+                </button>
               </div>
 
               <p className="mt-3 text-sm leading-relaxed text-slate-700">{accion.alerta_natural}</p>

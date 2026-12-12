@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Award, Briefcase, CheckCircle2, Clock, ShieldCheck, Star, Utensils, X } from 'lucide-react'
 import { getHistorialUsuario } from '../../services/api'
+import { calcularInsigniasConfianza } from '../../utils/insignias'
 
 export default function ModalHistorialUsuario({ open, usuarioId, onClose }) {
   const [data, setData] = useState(null)
@@ -39,7 +40,7 @@ export default function ModalHistorialUsuario({ open, usuarioId, onClose }) {
       role="dialog"
       aria-modal="true"
       aria-label="Historial y reputación vecinal"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[1100] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
     >
       <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
         <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
@@ -92,6 +93,16 @@ export default function ModalHistorialUsuario({ open, usuarioId, onClose }) {
                 <p className="text-[11px] text-slate-500">
                   {u.direccion_ref || 'Villa Esperanza Norte'} · {u.email_enmascarado}
                 </p>
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {calcularInsigniasConfianza(u, res).map((ins) => (
+                    <span
+                      key={ins.id}
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${ins.style}`}
+                    >
+                      {ins.label}
+                    </span>
+                  ))}
+                </div>
                 {u.descripcion && <p className="mt-1.5 text-xs text-slate-700">{u.descripcion}</p>}
               </div>
             </div>

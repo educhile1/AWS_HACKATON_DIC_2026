@@ -9,11 +9,11 @@ export default function FormularioAlimento({
 }) {
   const [titulo, setTitulo] = useState('')
   const [descripcion, setDescripcion] = useState('')
-  const [raciones, setRaciones] = useState(4)
+  const [raciones, setRaciones] = useState(5)
   const [modalidad, setModalidad] = useState('gratis')
   const [precioSimbolico, setPrecioSimbolico] = useState(1000)
   const [estadoAlimento, setEstadoAlimento] = useState('lista_para_servir')
-  const [disponibleHasta, setDisponibleHasta] = useState('20:30')
+  const [disponibleHasta, setDisponibleHasta] = useState('Hoy hasta las 20:30')
   const [archivo, setArchivo] = useState(null)
   const [previewUrl, setPreviewUrl] = useState(null)
 
@@ -32,10 +32,12 @@ export default function FormularioAlimento({
     formData.append('titulo', titulo.trim())
     formData.append('descripcion', descripcion.trim())
     formData.append('cantidad_raciones', String(raciones))
+    formData.append('porciones_disponibles', String(raciones))
     formData.append('modalidad', modalidad)
     formData.append('precio_simbolico', String(modalidad === 'gratis' ? 0 : precioSimbolico))
     formData.append('estado_alimento', estadoAlimento)
     formData.append('disponible_hasta', disponibleHasta)
+    formData.append('hora_limite_retiro', disponibleHasta)
     if (usuarioActual?.id) formData.append('ofertante_id', usuarioActual.id)
     formData.append('ofertante_nombre', usuarioActual?.nombre || 'Vecino ofertante')
     formData.append(
@@ -136,9 +138,9 @@ export default function FormularioAlimento({
             onChange={(e) => setDisponibleHasta(e.target.value)}
             className="w-full rounded-xl border border-slate-300 bg-slate-50 px-2 py-2 text-xs font-bold"
           >
-            <option value="19:30">19:30</option>
-            <option value="20:30">20:30</option>
-            <option value="21:30">21:30</option>
+            <option value="Hoy hasta las 19:30">Hoy hasta las 19:30</option>
+            <option value="Hoy hasta las 20:30">Hoy hasta las 20:30</option>
+            <option value="Hoy hasta las 21:30">Hoy hasta las 21:30</option>
             <option value="Todo el día">Todo el día</option>
           </select>
         </div>

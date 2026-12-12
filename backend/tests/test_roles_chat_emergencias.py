@@ -168,3 +168,69 @@ def test_sqlite_y_export_incluyen_chat_y_confirmaciones(tmp_path: Path, monkeypa
         Path(manifest["artefactos"]["dynamodb_batch_write"]).read_text(encoding="utf-8")
     )
     assert len(ddb["nexovecinal-mensajes-prod"]) == 1
+
+
+def test_porciones_disponibles_hora_limite_y_estoy_a_salvo(client: TestClient) -> None:
+    """Descuenta porciones hasta agotarse y contabiliza vecinos a salvo sin duplicar."""
+    tok_carlos = _login_token(client, "carlos.cocina@barrio.cl")
+    tok_rosa = _login_token(client, "rosa.morales@barrio.cl")
+
+    r_pub = client.post(
+        "/api/alimentos",
+        data={
+            "titulo": "Pan amasado recién horneado",
+            "porciones_disponibles": "2",
+            "hora_limite_retiro": "Todo el día",
+            "modalidad": "gratis",
+        },
+        headers={"Authorization": f"Bearer {tok_carlos}"},
+    )
+    assert r_pub.status_code == 200
+    oferta = r_pub.json()["oferta"]
+    assert oferta["porciones_disponibles"] == 2
+    assert oferta["hora_limite_retiro"] == "Todo el día"
+    alim_id = oferta["id"]
+
+    # Solicitar 2 veces -> pasa a 1 (últimas porciones) y luego a 0 (agotada)
+    r_s1 = client.post(
+        f"/api/alimentos/{alim_id}/solicitar",
+        json={"solicitante_id": "usr-01", "solicitante_nombre": "Sra. Rosa Morales"},
+        headers={"Authorization": f"Bearer {tok_rosa}"},
+    )
+    assert r_s1.status_code == 200
+    assert r_s1.json()["oferta"]["porciones_disponibles"] == 1
+
+    r_s2 = client.post(
+        f"/api/alimentos/{alim_id}/solicitar",
+        json={"solicitante_id": "usr-01", "solicitante_nombre": "Sra. Rosa Morales"},
+        headers={"Authorization": f"Bearer {tok_rosa}"},
+    )
+    assert r_s2.status_code == 200
+    assert r_s2.json()["oferta"]["porciones_disponibles"] == 0
+    assert r_s2.json()["oferta"]["estado"] == "agotada"
+
+    # Botón "Estoy a salvo" sin duplicar por usuario
+    r_salvo1 = client.post(
+        "/api/emergencias/emg-01/estoy-a-salvo",
+        json={},
+        headers={"Authorization": f"Bearer {tok_rosa}"},
+    )
+    assert r_salvo1.status_code == 200
+    assert r_salvo1.json()["total_vecinos_a_salvo"] == 1
+
+    r_salvo_dup = client.post(
+        "/api/emergencias/emg-01/estoy-a-salvo",
+        json={},
+        headers={"Authorization": f"Bearer {tok_rosa}"},
+    )
+    assert r_salvo_dup.status_code == 200
+    assert r_salvo_dup.json()["total_vecinos_a_salvo"] == 1
+
+    r_salvo2 = client.post(
+        "/api/emergencias/emg-01/estoy-a-salvo",
+        json={},
+        headers={"Authorization": f"Bearer {tok_carlos}"},
+    )
+    assert r_salvo2.status_code == 200
+    assert r_salvo2.json()["total_vecinos_a_salvo"] == 2
+

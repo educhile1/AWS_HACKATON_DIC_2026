@@ -48,11 +48,12 @@ def _hora_actual_minutos() -> int:
 
 
 def calcular_vigencia(disponible_hasta: str | None) -> tuple[bool, int | None]:
-    """Retorna `(vigente, minutos_restantes)`; `Todo el día` o vacío siempre es vigente."""
+    """Retorna `(vigente, minutos_restantes)`; soporta `HH:MM` o `Hoy hasta las HH:MM`."""
     texto = (disponible_hasta or "").strip()
-    if not re.fullmatch(r"\d{1,2}:\d{2}", texto):
+    match = re.search(r"\b(\d{1,2}:\d{2})\b", texto)
+    if not match:
         return True, None
-    h, m = texto.split(":")
+    h, m = match.group(1).split(":")
     restantes = int(h) * 60 + int(m) - _hora_actual_minutos()
     return restantes > 0, max(restantes, 0)
 DEFAULT_CENTRO = {"lat": -33.4465, "lng": -70.6258}
@@ -193,9 +194,21 @@ class ComunidadRepository:
         for emg in emergencias:
             copia_e = dict(emg)
             confs = conf_por_emg.get(emg.get("id", ""), [])
+            salvos = list(copia_e.get("vecinos_a_salvo") or [])
             copia_e["confirmaciones_cierre"] = confs
             copia_e["total_confirmaciones_cierre"] = len(confs)
+            copia_e["vecinos_a_salvo"] = salvos
+            copia_e["total_vecinos_a_salvo"] = len(salvos)
             emergencias_enriquecidas.append(copia_e)
+
+        ofertas_enriquecidas = []
+        for alim in ofertas_alimentos:
+            copia_a = dict(alim)
+            porciones = int(copia_a.get("porciones_disponibles", copia_a.get("raciones_disponibles", 0)))
+            copia_a["raciones_disponibles"] = porciones
+            copia_a["porciones_disponibles"] = porciones
+            copia_a["hora_limite_retiro"] = copia_a.get("hora_limite_retiro") or copia_a.get("disponible_hasta") or "20:30"
+            ofertas_enriquecidas.append(copia_a)
 
         solicitudes_abiertas = [s for s in solicitudes if s.get("estado") == "abierta"]
         voluntarios_disponibles = [v for v in voluntarios if v.get("disponible", True)]
@@ -217,7 +230,7 @@ class ComunidadRepository:
             "matches": matches,
             "emergencias_activas": emergencias_enriquecidas,
             "usuarios": usuarios,
-            "ofertas_alimentos": ofertas_alimentos,
+            "ofertas_alimentos": ofertas_enriquecidas,
             "ofertas_trabajo": ofertas_trabajo,
             "calificaciones": calificaciones,
             "notificaciones": notificaciones,
@@ -412,7 +425,13 @@ class ComunidadRepository:
                 copia["ofertante_rating"] = ofertante.get("rating", copia.get("ofertante_rating", 5.0))
             copia["distancia_metros"] = dist
             copia["minutos_caminando"] = max(1, int(round(dist / 80.0)))
-            vigente, restantes = calcular_vigencia(copia.get("disponible_hasta"))
+            porciones = int(copia.get("porciones_disponibles", copia.get("raciones_disponibles", 0)))
+            copia["raciones_disponibles"] = porciones
+            copia["porciones_disponibles"] = porciones
+            hora_limite = copia.get("hora_limite_retiro") or copia.get("disponible_hasta") or "20:30"
+            copia["disponible_hasta"] = hora_limite
+            copia["hora_limite_retiro"] = hora_limite
+            vigente, restantes = calcular_vigencia(hora_limite)
             copia["vigente"] = vigente
             copia["minutos_restantes"] = restantes
             resultado.append(copia)
@@ -433,7 +452,13 @@ class ComunidadRepository:
 
             lat = float(datos["lat"]) if datos.get("lat") is not None else float(centro["lat"])
             lng = float(datos["lng"]) if datos.get("lng") is not None else float(centro["lng"])
-            raciones = max(1, int(datos.get("cantidad_raciones", 1)))
+            raciones = max(
+                1,
+                int(datos.get("porciones_disponibles") or datos.get("cantidad_raciones") or 5),
+            )
+            hora_limite = (
+                datos.get("hora_limite_retiro") or datos.get("disponible_hasta") or "Hoy hasta las 20:30"
+            ).strip()
             modalidad = datos.get("modalidad", "gratis")
             precio = 0 if modalidad == "gratis" else max(0, int(datos.get("precio_simbolico", 500)))
 
@@ -443,6 +468,7 @@ class ComunidadRepository:
                 "descripcion": datos.get("descripcion", "").strip(),
                 "cantidad_raciones": raciones,
                 "raciones_disponibles": raciones,
+                "porciones_disponibles": raciones,
                 "modalidad": modalidad,
                 "precio_simbolico": precio,
                 "estado_alimento": datos.get("estado_alimento", "lista_para_servir"),
@@ -454,7 +480,8 @@ class ComunidadRepository:
                 "direccion_ref": datos.get("direccion_ref") or "Sector del barrio",
                 "lat": lat,
                 "lng": lng,
-                "disponible_hasta": (datos.get("disponible_hasta") or "20:30").strip(),
+                "disponible_hasta": hora_limite,
+                "hora_limite_retiro": hora_limite,
                 "estado": "disponible",
                 "creada_en": datetime.now().isoformat(timespec="seconds"),
             }
@@ -484,6 +511,7 @@ class ComunidadRepository:
                 raise ValueError("El horario de retiro de esta oferta ya finalizó.")
 
             oferta["raciones_disponibles"] = int(oferta["raciones_disponibles"]) - 1
+            oferta["porciones_disponibles"] = oferta["raciones_disponibles"]
             if oferta["raciones_disponibles"] <= 0:
                 oferta["estado"] = "agotada"
 
@@ -1264,12 +1292,53 @@ class ComunidadRepository:
                 "requiere_aceptacion": False,
                 "protocolo": datos_emergencia.get("protocolo"),
                 "adultos_mayores_en_zona": datos_emergencia.get("adultos_mayores_en_zona", []),
+                "vecinos_a_salvo": [],
+                "total_vecinos_a_salvo": 0,
                 "estado": "activa",
                 "creada_en": datetime.now().isoformat(timespec="seconds"),
             }
             data.setdefault("emergencias_activas", []).insert(0, nueva)
             self._write_db(data)
             return nueva
+
+    def registrar_vecino_a_salvo(
+        self,
+        emergencia_id: str,
+        usuario_id: str | None,
+        usuario_nombre: str,
+    ) -> dict[str, Any]:
+        """Marca a un vecino como a salvo en una emergencia activa evitando duplicados."""
+        with self._lock:
+            data = self._read_db()
+            emergencias = data.get("emergencias_activas", [])
+            emg = next((e for e in emergencias if e.get("id") == emergencia_id), None)
+            if emg is None:
+                raise KeyError(f"Emergencia '{emergencia_id}' no encontrada.")
+            salvos = list(emg.get("vecinos_a_salvo") or [])
+            clave = usuario_id or usuario_nombre.strip().lower()
+            ya_registrado = any(
+                (s.get("usuario_id") and usuario_id and s.get("usuario_id") == usuario_id)
+                or (s.get("usuario_nombre", "").strip().lower() == usuario_nombre.strip().lower())
+                or s.get("clave") == clave
+                for s in salvos
+            )
+            if not ya_registrado:
+                salvos.append(
+                    {
+                        "clave": clave,
+                        "usuario_id": usuario_id,
+                        "usuario_nombre": usuario_nombre.strip() or "Vecino/a del barrio",
+                        "confirmado_en": datetime.now().isoformat(timespec="seconds"),
+                    }
+                )
+            emg["vecinos_a_salvo"] = salvos
+            emg["total_vecinos_a_salvo"] = len(salvos)
+            self._write_db(data)
+            return {
+                "emergencia": emg,
+                "total_vecinos_a_salvo": len(salvos),
+                "ya_registrado": ya_registrado,
+            }
 
     def resolver_emergencia(self, emergencia_id: str) -> dict[str, Any]:
         """Marca una emergencia general como controlada/resuelta."""

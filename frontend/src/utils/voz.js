@@ -1,5 +1,6 @@
 /**
- * Utilidades de accesibilidad auditiva (Web Speech API) y alerta sonora (Web Audio API).
+ * Utilidades de accesibilidad auditiva (Web Speech API: TTS + Dictado por Voz)
+ * y alerta sonora (Web Audio API).
  */
 
 export function leerEnVozAlta(texto) {
@@ -15,6 +16,46 @@ export function leerEnVozAlta(texto) {
     return true
   } catch {
     return false
+  }
+}
+
+export function soportadoReconocimientoVoz() {
+  if (typeof window === 'undefined') return false
+  return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition)
+}
+
+export function iniciarDictadoVoz({ onResult, onError, onEnd, lang = 'es-CL' } = {}) {
+  if (typeof window === 'undefined') return null
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition
+  if (!SpeechRec) {
+    if (onError) onError('Tu navegador no soporta dictado por voz. Escribe tu pedido abajo.')
+    return null
+  }
+  try {
+    const recognition = new SpeechRec()
+    recognition.lang = lang
+    recognition.interimResults = false
+    recognition.maxAlternatives = 1
+    recognition.onresult = (event) => {
+      const transcript = event?.results?.[0]?.[0]?.transcript || ''
+      if (transcript && onResult) onResult(transcript.trim())
+    }
+    recognition.onerror = (event) => {
+      const code = event?.error || 'unknown'
+      const msg =
+        code === 'not-allowed'
+          ? 'Permiso de micrófono denegado. Habilítalo o escribe tu pedido.'
+          : 'No se pudo captar voz claramente. Intenta de nuevo o escribe.'
+      if (onError) onError(msg)
+    }
+    recognition.onend = () => {
+      if (onEnd) onEnd()
+    }
+    recognition.start()
+    return recognition
+  } catch {
+    if (onError) onError('No se pudo iniciar el micrófono en este dispositivo.')
+    return null
   }
 }
 

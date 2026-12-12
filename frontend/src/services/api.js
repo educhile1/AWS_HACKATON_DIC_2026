@@ -223,6 +223,13 @@ export function confirmarControlEmergencia(emergenciaId, payload) {
   })
 }
 
+export function marcarEstoyASalvo(emergenciaId, payload = {}) {
+  return request(`/api/emergencias/${emergenciaId}/estoy-a-salvo`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
 export function resolverEmergencia(emergenciaId) {
   return request(`/api/emergencias/${emergenciaId}/resolver`, {
     method: 'POST',

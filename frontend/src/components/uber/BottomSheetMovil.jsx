@@ -19,7 +19,7 @@ export default function BottomSheetMovil({
   return (
     <>
       <div
-        className={`pointer-events-auto absolute inset-x-0 bottom-16 z-10 flex flex-col rounded-t-3xl border-t border-slate-200 bg-white shadow-2xl transition-all duration-300 md:hidden ${
+        className={`pointer-events-auto absolute inset-x-0 bottom-16 z-[500] flex flex-col rounded-t-3xl border-t border-slate-200 bg-white shadow-2xl transition-all duration-300 md:hidden ${
           sheetSize === 'collapsed' ? 'h-16' : sheetSize === 'mid' ? 'h-[48vh]' : 'h-[76vh]'
         }`}
       >
@@ -50,7 +50,7 @@ export default function BottomSheetMovil({
 
       <nav
         aria-label="Navegación principal móvil"
-        className="pointer-events-auto absolute inset-x-0 bottom-0 z-20 grid h-16 grid-cols-4 border-t border-slate-200 bg-white md:hidden"
+        className="pointer-events-auto absolute inset-x-0 bottom-0 z-[600] grid h-16 grid-cols-4 border-t border-slate-200 bg-white md:hidden"
       >
         {tabs.map(({ id, label, Icon }) => (
           <button

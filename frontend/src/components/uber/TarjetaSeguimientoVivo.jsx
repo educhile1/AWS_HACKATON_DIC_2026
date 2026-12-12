@@ -13,6 +13,15 @@ import {
 } from 'lucide-react'
 import { leerEnVozAlta } from '../../utils/voz'
 
+const PASOS_UBER = [
+  { num: 1, label: '1. Solicitado' },
+  { num: 2, label: '2. Aceptado' },
+  { num: 3, label: '3. En camino' },
+  { num: 4, label: '4. Completado' },
+]
+
+const RESPUESTAS_RAPIDAS = ['Voy en camino 🚶', 'Ya llegué afuera 📍', '¡Muchas gracias! 🙏']
+
 export default function TarjetaSeguimientoVivo({
   match,
   mensajes = [],
@@ -52,7 +61,6 @@ export default function TarjetaSeguimientoVivo({
   )
   const ratingReal = Number(usuarioMatch?.rating ?? volMatch?.calificacion ?? 5.0).toFixed(1)
 
-  // Diferenciación estricta de rol según el usuario autenticado
   const uid = usuarioActual?.id
   const uname = (usuarioActual?.nombre || '').trim().toLowerCase()
   const esOfertante = Boolean(
@@ -87,16 +95,33 @@ export default function TarjetaSeguimientoVivo({
           u.nombre?.trim().toLowerCase() === contraparteNombre.trim().toLowerCase()
       )?.id || null
 
-  const handleEnviarChat = async (e) => {
-    e.preventDefault()
-    if (!textoChat.trim() || !onEnviarMensajeMatch) return
+  // Progreso de 4 pasos estilo Uber
+  const tieneMensajeEnCamino = mensajes.some((m) =>
+    /en camino|llegu|afuera/i.test(m.texto || '')
+  )
+  const pasoActual = isFinished
+    ? 4
+    : isAccepted && tieneMensajeEnCamino
+      ? 3
+      : isAccepted
+        ? 2
+        : 1
+
+  const enviarRapido = async (texto) => {
+    if (!texto?.trim() || !onEnviarMensajeMatch) return
     setSendingChat(true)
     try {
-      await onEnviarMensajeMatch(match.id, textoChat.trim())
-      setTextoChat('')
+      await onEnviarMensajeMatch(match.id, texto.trim())
     } finally {
       setSendingChat(false)
     }
+  }
+
+  const handleEnviarChat = async (e) => {
+    e.preventDefault()
+    if (!textoChat.trim()) return
+    await enviarRapido(textoChat.trim())
+    setTextoChat('')
   }
 
   const handleEnviarCalificacion = async (e) => {
@@ -146,7 +171,7 @@ export default function TarjetaSeguimientoVivo({
           {isAccepted ? (
             <>
               <Navigation className="h-3 w-3" />
-              {esOfertante ? 'En curso · Entregando apoyo' : 'Tu vecino está en camino'}
+              {pasoActual >= 3 ? 'En camino al punto' : 'Match aceptado'}
             </>
           ) : isPending && esOfertante ? (
             <>
@@ -170,10 +195,10 @@ export default function TarjetaSeguimientoVivo({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            aria-label="Leer estado en voz alta"
+            aria-label="Escuchar resumen del seguimiento"
             onClick={() =>
               leerEnVozAlta(
-                `${match.titulo}. Vecino asignado: ${match.voluntario_nombre}, a ${match.distancia_metros} metros. Estado: ${match.estado.replace('_', ' ')}.`
+                `${match.titulo}. Vecino asignado: ${match.voluntario_nombre}, a ${match.distancia_metros} metros. Paso actual: ${PASOS_UBER[pasoActual - 1]?.label}.`
               )
             }
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-slate-900"
@@ -181,6 +206,36 @@ export default function TarjetaSeguimientoVivo({
             <Volume2 className="h-4 w-4" />
           </button>
           <span className="text-xs font-bold text-slate-600">{match.pilar}</span>
+        </div>
+      </div>
+
+      {/* Barra de progreso visual de 4 pasos */}
+      <div className="mb-3.5 rounded-xl bg-slate-50 p-2.5">
+        <div className="grid grid-cols-4 gap-1">
+          {PASOS_UBER.map((paso) => {
+            const activo = paso.num <= pasoActual
+            const actual = paso.num === pasoActual
+            return (
+              <div key={paso.num} className="flex flex-col items-center text-center">
+                <div
+                  className={`h-1.5 w-full rounded-full transition-colors ${
+                    activo ? 'bg-emerald-500' : 'bg-slate-200'
+                  }`}
+                />
+                <span
+                  className={`mt-1 text-[10px] leading-tight ${
+                    actual
+                      ? 'font-extrabold text-emerald-800'
+                      : activo
+                        ? 'font-bold text-slate-700'
+                        : 'font-medium text-slate-400'
+                  }`}
+                >
+                  {paso.label}
+                </span>
+              </div>
+            )
+          })}
         </div>
       </div>
 
@@ -261,7 +316,7 @@ export default function TarjetaSeguimientoVivo({
         )
       )}
 
-      {/* Botón Chat Privado + Finalizar y Calificar cuando está en curso o aceptado */}
+      {/* Botón Chat Privado + Finalizar y Calificar */}
       {(isAccepted || isFinished || isPending) && (
         <div className="mt-3.5 space-y-2.5">
           <div className="flex gap-2">
@@ -271,7 +326,7 @@ export default function TarjetaSeguimientoVivo({
               className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-extrabold text-sky-900 hover:bg-sky-100"
             >
               <MessageCircle className="h-4 w-4" />
-              Chat Privado ({mensajes.length})
+              Chat Rápido ({mensajes.length})
             </button>
 
             {(isAccepted || isFinished) && (
@@ -287,7 +342,7 @@ export default function TarjetaSeguimientoVivo({
           </div>
 
           {showChat && (
-            <div className="space-y-2 rounded-xl border border-sky-200 bg-sky-50/50 p-3">
+            <div className="space-y-2.5 rounded-xl border border-sky-200 bg-sky-50/50 p-3">
               <div className="flex items-center justify-between text-[11px] font-bold text-sky-900">
                 <span className="inline-flex items-center gap-1">
                   <Lock className="h-3 w-3" />
@@ -296,10 +351,25 @@ export default function TarjetaSeguimientoVivo({
                 <span className="text-sky-700">{mensajes.length} msgs</span>
               </div>
 
+              {/* 3 botones de respuesta rápida en 1 toque */}
+              <div className="flex flex-wrap gap-1.5">
+                {RESPUESTAS_RAPIDAS.map((rapida) => (
+                  <button
+                    key={rapida}
+                    type="button"
+                    disabled={sendingChat}
+                    onClick={() => enviarRapido(rapida)}
+                    className="min-h-[34px] rounded-full border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-extrabold text-sky-900 shadow-sm transition hover:bg-sky-100 disabled:opacity-50"
+                  >
+                    {rapida}
+                  </button>
+                ))}
+              </div>
+
               <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
                 {mensajes.length === 0 ? (
                   <p className="rounded-lg bg-white/80 p-2 text-[11px] text-slate-600">
-                    Escribe un mensaje para coordinar horario o punto exacto sin compartir tu número telefónico.
+                    Toca una respuesta rápida arriba o escribe un mensaje sin compartir tu teléfono.
                   </p>
                 ) : (
                   mensajes.map((msg) => {
@@ -331,7 +401,7 @@ export default function TarjetaSeguimientoVivo({
                   type="text"
                   value={textoChat}
                   onChange={(e) => setTextoChat(e.target.value)}
-                  placeholder="Ej. Estoy bajando en 3 minutos..."
+                  placeholder="Escribe un mensaje..."
                   maxLength={500}
                   className="min-h-[38px] flex-1 rounded-xl border border-slate-300 bg-white px-3 text-xs focus:border-slate-900 focus:outline-none"
                 />
@@ -349,7 +419,7 @@ export default function TarjetaSeguimientoVivo({
           {(isAccepted || isFinished) && showRating && (
             <form
               onSubmit={handleEnviarCalificacion}
-              className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3"
+              className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/40 p-3"
             >
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-bold text-slate-700">Tu rol al calificar</label>
@@ -395,7 +465,7 @@ export default function TarjetaSeguimientoVivo({
               >
                 {yaCalificoEsteRol
                   ? `Ya calificaste como ${rolEvaluador}`
-                  : 'Enviar Calificación'}
+                  : 'Finalizar Ayuda y Enviar Calificación'}
               </button>
             </form>
           )}

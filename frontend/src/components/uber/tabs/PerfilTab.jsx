@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Bell, History, LogOut, RotateCcw, Star, UserCheck, Volume2, VolumeX } from 'lucide-react'
+import { calcularInsigniasConfianza } from '../../../utils/insignias'
 import { leerEnVozAlta } from '../../../utils/voz'
 
 export default function PerfilTab({
@@ -55,6 +56,17 @@ export default function PerfilTab({
           </div>
 
           <p className="mt-2.5 text-xs text-slate-600">{usuarioActual.descripcion}</p>
+
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {calcularInsigniasConfianza(usuarioActual).map((ins) => (
+              <span
+                key={ins.id}
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${ins.style}`}
+              >
+                {ins.label}
+              </span>
+            ))}
+          </div>
 
           <div className="mt-3 space-y-2 text-xs">
             <div>

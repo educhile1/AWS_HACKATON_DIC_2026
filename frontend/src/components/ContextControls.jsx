@@ -3,12 +3,15 @@ import {
   Clock,
   CloudRain,
   MessageSquarePlus,
+  Mic,
+  MicOff,
   Play,
   Send,
   SlidersHorizontal,
   Thermometer,
 } from 'lucide-react'
 import { DIAS_SEMANA, EJEMPLOS_PEDIDO_LIBRE } from '../data/escenarios'
+import { iniciarDictadoVoz } from '../utils/voz'
 
 export default function ContextControls({
   contexto,
@@ -18,6 +21,19 @@ export default function ContextControls({
   loading,
 }) {
   const [textoLibre, setTextoLibre] = useState('')
+  const [escuchando, setEscuchando] = useState(false)
+  const [vozMsg, setVozMsg] = useState(null)
+
+  const handleHablar = () => {
+    setVozMsg(null)
+    setEscuchando(true)
+    const rec = iniciarDictadoVoz({
+      onResult: (texto) => setTextoLibre((prev) => (prev ? `${prev} ${texto}` : texto)),
+      onError: (err) => setVozMsg(err),
+      onEnd: () => setEscuchando(false),
+    })
+    if (!rec) setEscuchando(false)
+  }
 
   const handleField = (key, value) => {
     onChangeContexto({ ...contexto, [key]: value })
@@ -210,12 +226,32 @@ export default function ContextControls({
         onSubmit={handleSubmitLibre}
         className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm"
       >
-        <div className="mb-3 flex items-center gap-2">
-          <MessageSquarePlus className="h-5 w-5 text-orange-600" />
-          <h2 className="text-base font-bold text-slate-900">
-            Escribir pedido o aporte vecinal en lenguaje natural
-          </h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <MessageSquarePlus className="h-5 w-5 text-orange-600" />
+            <h2 className="text-base font-bold text-slate-900">
+              Escribir pedido o aporte vecinal en lenguaje natural
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={handleHablar}
+            disabled={escuchando}
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+              escuchando
+                ? 'border-rose-500 bg-rose-600 text-white animate-pulse'
+                : 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+            }`}
+          >
+            {escuchando ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            {escuchando ? 'Escuchando...' : '🎙️ Hablar pedido'}
+          </button>
         </div>
+        {vozMsg && (
+          <p className="mb-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-900">
+            {vozMsg}
+          </p>
+        )}
 
         <textarea
           rows={3}

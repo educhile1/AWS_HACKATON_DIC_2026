@@ -30,6 +30,39 @@ const CAPACIDADES_OPCIONES = [
   'Apoyo en emergencias',
 ]
 
+const PERFILES_BARRIO_RAPIDOS = [
+  {
+    id: 'usr-01',
+    emoji: '👵',
+    titulo: 'Adulta Mayor',
+    subtitulo: 'Necesita alimentación y acompañamiento',
+    nombre: 'Sra. Rosa Morales',
+    email: 'rosa.morales@barrio.cl',
+    pin: '1234',
+    accent: 'border-rose-400/50 bg-rose-500/20 hover:bg-rose-500/30 text-rose-100',
+  },
+  {
+    id: 'usr-04',
+    emoji: '🚗',
+    titulo: 'Vecino Voluntario',
+    subtitulo: 'Tiene vehículo, oficios y apoya en emergencias',
+    nombre: 'Matías Fuentes',
+    email: 'matias.oficios@barrio.cl',
+    pin: '1234',
+    accent: 'border-sky-400/50 bg-sky-500/20 hover:bg-sky-500/30 text-sky-100',
+  },
+  {
+    id: 'usr-02',
+    emoji: '🍲',
+    titulo: 'Comercio / Vecino Solidario',
+    subtitulo: 'Comparte almuerzos y canastas de comida',
+    nombre: 'Carlos Riquelme',
+    email: 'carlos.cocina@barrio.cl',
+    pin: '1234',
+    accent: 'border-emerald-400/50 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100',
+  },
+]
+
 const DIRECCIONES_RAPIDAS = [
   { label: 'Avenida Italia #1310 (Centro barrio)', lat: -33.4474, lng: -70.6253 },
   { label: 'Pasaje Los Aromos #42', lat: -33.4458, lng: -70.6244 },
@@ -181,6 +214,51 @@ export default function LoginPage({
             Letra Grande: {easyRead ? 'ON' : 'OFF'}
           </button>
         </div>
+
+        {/* Sección superior 1 clic: Probar la app con 3 Perfiles de Barrio */}
+        <section
+          aria-label="Probar la app en 1 clic"
+          className="mb-6 rounded-3xl border border-emerald-400/30 bg-white/10 p-4 text-white backdrop-blur-md sm:p-5"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-extrabold sm:text-base">
+                ⚡ Probar la app en 1 clic (Perfiles de Barrio)
+              </h2>
+              <p className="text-xs text-slate-300">
+                Ingresa al instante sin escribir contraseñas y prueba cada rol del barrio:
+              </p>
+            </div>
+            <span className="rounded-full bg-emerald-400/20 px-2.5 py-1 text-[11px] font-extrabold text-emerald-300">
+              Acceso instantáneo
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {PERFILES_BARRIO_RAPIDOS.map((perfil) => (
+              <button
+                key={perfil.id}
+                type="button"
+                disabled={submitting || demoBusyId === perfil.id}
+                onClick={() => handleDemoLogin(perfil)}
+                className={`flex min-h-[96px] flex-col justify-between rounded-2xl border p-4 text-left shadow-lg transition active:scale-[0.99] disabled:opacity-50 ${perfil.accent}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-2xl" aria-hidden="true">
+                    {perfil.emoji}
+                  </span>
+                  <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
+                    {demoBusyId === perfil.id ? 'Entrando...' : 'Entrar 1 clic →'}
+                  </span>
+                </div>
+                <div className="mt-2">
+                  <p className="text-sm font-extrabold text-white">{perfil.titulo}</p>
+                  <p className="mt-0.5 text-xs text-white/85">{perfil.subtitulo}</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Columna izquierda: 2 Usuarios Demo para probar flujo completo */}

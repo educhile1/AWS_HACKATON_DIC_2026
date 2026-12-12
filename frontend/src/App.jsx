@@ -17,6 +17,7 @@ import {
   getTrabajos,
   guardarUsuario,
   loginUsuario,
+  marcarEstoyASalvo,
   postularTrabajo,
   proponerMatch,
   publicarAlimento,
@@ -632,6 +633,19 @@ export default function App() {
     }
   }
 
+  const handleEstoyASalvo = async (emergenciaId) => {
+    setError(null)
+    try {
+      const res = await marcarEstoyASalvo(emergenciaId, {
+        usuario_nombre: usuarioActual?.nombre || 'Vecino/a del barrio',
+      })
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
+      setStatusNotice(res.mensaje)
+    } catch (err) {
+      setError(`No se pudo confirmar estado: ${err.message}`)
+    }
+  }
+
   const handleEnviarMensajeMatch = async (matchId, texto) => {
     setError(null)
     try {
@@ -731,6 +745,7 @@ export default function App() {
                 onFinalizarYCalificar={handleFinalizarYCalificar}
                 onCrearEmergencia={handleCrearEmergencia}
                 onConfirmarControlEmergencia={handleConfirmarControlEmergencia}
+                onEstoyASalvo={handleEstoyASalvo}
                 onResolverEmergencia={handleResolverEmergencia}
                 onReiniciarDemo={handleReiniciarDemo}
                 easyRead={easyRead}
@@ -774,6 +789,7 @@ export default function App() {
                 onResponderMatch={handleResponderMatch}
                 onCrearEmergencia={handleCrearEmergencia}
                 onConfirmarControlEmergencia={handleConfirmarControlEmergencia}
+                onEstoyASalvo={handleEstoyASalvo}
                 onResolverEmergencia={handleResolverEmergencia}
                 onReiniciarDemo={handleReiniciarDemo}
                 onLogout={handleLogout}

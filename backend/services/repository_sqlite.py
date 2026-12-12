@@ -70,6 +70,13 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                 conn.execute(
                     "ALTER TABLE matches ADD COLUMN trabajo_id TEXT REFERENCES ofertas_trabajo(id) ON DELETE SET NULL;"
                 )
+            cols_emg = {
+                row["name"] for row in conn.execute("PRAGMA table_info(emergencias);").fetchall()
+            }
+            if "vecinos_a_salvo_json" not in cols_emg:
+                conn.execute(
+                    "ALTER TABLE emergencias ADD COLUMN vecinos_a_salvo_json TEXT NOT NULL DEFAULT '[]';"
+                )
             count = conn.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0]
             trab_count = conn.execute("SELECT COUNT(*) FROM ofertas_trabajo").fetchone()[0]
             cal_count = conn.execute("SELECT COUNT(*) FROM calificaciones").fetchone()[0]
@@ -322,6 +329,9 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                 am_zona = _loads_list(r["adultos_mayores_en_zona_json"])
                 if am_zona:
                     item["adultos_mayores_en_zona"] = am_zona
+                salvos = _loads_list(r["vecinos_a_salvo_json"])
+                item["vecinos_a_salvo"] = salvos
+                item["total_vecinos_a_salvo"] = len(salvos)
                 if r["resuelta_en"]:
                     item["resuelta_en"] = r["resuelta_en"]
                 emergencias_activas.append(item)
@@ -778,8 +788,8 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                         id, reportado_por_usuario_id, tipo, etiqueta, titulo,
                         descripcion, reportado_por, direccion_ref, lat, lng,
                         difusion, requiere_aceptacion, protocolo_json,
-                        adultos_mayores_en_zona_json, estado, creada_en, resuelta_en
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        adultos_mayores_en_zona_json, vecinos_a_salvo_json, estado, creada_en, resuelta_en
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         e["id"],
@@ -798,6 +808,7 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                         if e.get("protocolo") is not None
                         else None,
                         json.dumps(e.get("adultos_mayores_en_zona") or [], ensure_ascii=False),
+                        json.dumps(e.get("vecinos_a_salvo") or [], ensure_ascii=False),
                         e.get("estado", "activa"),
                         e.get("creada_en"),
                         e.get("resuelta_en"),

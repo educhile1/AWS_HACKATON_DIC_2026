@@ -26,6 +26,7 @@ export default function EmergenciasBanner({
   puntoBusqueda,
   onCrearEmergencia,
   onConfirmarControlEmergencia,
+  onEstoyASalvo,
   onResolverEmergencia,
   loading,
 }) {
@@ -200,6 +201,9 @@ export default function EmergenciasBanner({
                     <span className="rounded-md bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold uppercase text-rose-800">
                       Confirmaciones ≤ 2 m: {emg.total_confirmaciones_cierre || 0}/2
                     </span>
+                    <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                      🛡️ {emg.total_vecinos_a_salvo || 0} a salvo
+                    </span>
                   </div>
 
                   <h3 className="mt-2 text-sm font-extrabold text-slate-900">{emg.titulo}</h3>
@@ -208,9 +212,30 @@ export default function EmergenciasBanner({
                     <MapPin className="h-3.5 w-3.5 text-rose-600" />
                     {emg.direccion_ref} · Reporta: {emg.reportado_por}
                   </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] font-extrabold">
+                    <a href="tel:132" className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-800">
+                      🚒 132 Bomberos
+                    </a>
+                    <a href="tel:133" className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-800">
+                      🚓 133 Policía
+                    </a>
+                    <a href="tel:131" className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-sky-900">
+                      🚑 131 Ambulancia
+                    </a>
+                  </div>
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-rose-100 pt-2.5">
+                  {onEstoyASalvo && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => onEstoyASalvo(emg.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-400 bg-emerald-100 px-2.5 py-1 text-[11px] font-extrabold text-emerald-950 hover:bg-emerald-200"
+                    >
+                      🛡️ Estoy a salvo
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleCopy(emg)}

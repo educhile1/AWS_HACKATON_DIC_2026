@@ -1,34 +1,76 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" role="img" aria-label="Cazuela casera de ave lista para servir">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" role="img" aria-label="Cazuela casera de ave recién preparada">
   <defs>
-    <linearGradient id="bg1" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#fef3c7" />
-      <stop offset="100%" stop-color="#fed7aa" />
+    <linearGradient id="tableBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff7ed" />
+      <stop offset="55%" stop-color="#fed7aa" />
+      <stop offset="100%" stop-color="#fdba74" />
     </linearGradient>
-    <radialGradient id="soup" cx="50%" cy="45%" r="55%">
-      <stop offset="0%" stop-color="#fbbf24" />
-      <stop offset="100%" stop-color="#d97706" />
+    <radialGradient id="bowlRim" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="80%" stop-color="#f1f5f9" />
+      <stop offset="100%" stop-color="#cbd5e1" />
     </radialGradient>
+    <radialGradient id="broth" cx="45%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#fde047" />
+      <stop offset="65%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#b45309" />
+    </radialGradient>
+    <filter id="dropShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#7c2d12" flood-opacity="0.28" />
+    </filter>
   </defs>
-  <rect width="800" height="450" fill="url(#bg1)" />
-  <circle cx="400" cy="240" r="165" fill="#ffffff" stroke="#cbd5e1" stroke-width="8" />
-  <circle cx="400" cy="240" r="136" fill="url(#soup)" />
-  <!-- Choclo -->
-  <ellipse cx="330" cy="220" rx="34" ry="24" fill="#fde047" stroke="#eab308" stroke-width="4" />
-  <circle cx="320" cy="216" r="3" fill="#ca8a04" />
-  <circle cx="335" cy="214" r="3" fill="#ca8a04" />
-  <circle cx="328" cy="227" r="3" fill="#ca8a04" />
-  <!-- Zapallo -->
-  <path d="M415 170 Q475 180 480 230 Q430 245 405 210 Z" fill="#ea580c" stroke="#c2410c" stroke-width="4" />
-  <!-- Papa -->
-  <ellipse cx="375" cy="295" rx="36" ry="26" fill="#fef08a" stroke="#ca8a04" stroke-width="3" />
-  <!-- Cilantro -->
-  <circle cx="430" cy="268" r="14" fill="#16a34a" />
-  <circle cx="450" cy="256" r="11" fill="#22c55e" />
-  <circle cx="416" cy="252" r="10" fill="#15803d" />
-  <!-- Vapor cálido -->
-  <path d="M350 95 Q335 70 355 48" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.8" />
-  <path d="M405 85 Q390 58 410 36" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.8" />
-  <path d="M460 95 Q445 70 465 48" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.8" />
-  <rect x="24" y="24" width="275" height="44" rx="22" fill="#0f172a" opacity="0.86" />
-  <text x="161" y="52" text-anchor="middle" fill="#ffffff" font-family="system-ui,sans-serif" font-size="18" font-weight="700">Almuerzo Casero · Recién hecho</text>
+
+  <rect width="800" height="450" fill="url(#tableBg)" />
+  <!-- Líneas sutiles de mesa de madera -->
+  <line x1="0" y1="110" x2="800" y2="110" stroke="#ea580c" stroke-opacity="0.08" stroke-width="3" />
+  <line x1="0" y1="330" x2="800" y2="330" stroke="#ea580c" stroke-opacity="0.08" stroke-width="3" />
+
+  <!-- Individual artesanal -->
+  <ellipse cx="400" cy="245" rx="260" ry="185" fill="#7c2d12" fill-opacity="0.1" />
+
+  <!-- Cuchara a la derecha -->
+  <g transform="rotate(14 630 245)" filter="url(#dropShadow)">
+    <rect x="618" y="210" width="14" height="150" rx="7" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2" />
+    <ellipse cx="625" cy="182" rx="22" ry="34" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" />
+  </g>
+
+  <!-- Plato hondo y caldo -->
+  <circle cx="400" cy="240" r="172" fill="url(#bowlRim)" filter="url(#dropShadow)" />
+  <circle cx="400" cy="240" r="144" fill="#e2e8f0" />
+  <circle cx="400" cy="240" r="138" fill="url(#broth)" />
+  <ellipse cx="365" cy="195" rx="68" ry="26" fill="#fef9c3" opacity="0.28" />
+
+  <!-- Trozo de pollo dorado -->
+  <path d="M350 225 C345 182, 420 175, 442 212 C455 235, 430 268, 385 262 C360 258, 352 242, 350 225 Z" fill="#d97706" stroke="#92400e" stroke-width="4" />
+  <ellipse cx="390" cy="206" rx="24" ry="11" fill="#fbbf24" opacity="0.55" />
+
+  <!-- Zapallo amarillo asado -->
+  <path d="M425 162 Q495 165 505 228 Q455 248 418 205 Z" fill="#ea580c" stroke="#9a3412" stroke-width="4" />
+  <path d="M432 170 Q482 174 494 218" fill="none" stroke="#fed7aa" stroke-width="3" opacity="0.6" />
+
+  <!-- Choclo con granos -->
+  <g transform="rotate(-18 320 220)">
+    <ellipse cx="320" cy="220" rx="38" ry="26" fill="#facc15" stroke="#ca8a04" stroke-width="4" />
+    <circle cx="305" cy="212" r="4.5" fill="#fef08a" />
+    <circle cx="322" cy="209" r="4.5" fill="#fef08a" />
+    <circle cx="337" cy="214" r="4.5" fill="#fef08a" />
+    <circle cx="312" cy="226" r="4.5" fill="#fef08a" />
+    <circle cx="329" cy="225" r="4.5" fill="#fef08a" />
+  </g>
+
+  <!-- Papa cocida -->
+  <ellipse cx="385" cy="306" rx="40" ry="28" fill="#fef08a" stroke="#eab308" stroke-width="3.5" />
+  <ellipse cx="378" cy="298" rx="16" ry="9" fill="#ffffff" opacity="0.55" />
+
+  <!-- Porotos verdes y cilantro fresco -->
+  <path d="M292 275 Q335 288 348 312" fill="none" stroke="#16a34a" stroke-width="11" stroke-linecap="round" />
+  <path d="M440 278 Q478 265 496 244" fill="none" stroke="#15803d" stroke-width="10" stroke-linecap="round" />
+  <circle cx="436" cy="252" r="14" fill="#16a34a" />
+  <circle cx="454" cy="242" r="11" fill="#22c55e" />
+  <circle cx="422" cy="238" r="10" fill="#15803d" />
+
+  <!-- Vapor tibio -->
+  <path d="M342 82 Q326 56 348 30" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.85" />
+  <path d="M402 74 Q386 46 408 20" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.85" />
+  <path d="M462 84 Q446 58 468 32" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.85" />
 </svg>

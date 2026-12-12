@@ -379,6 +379,12 @@ class ConfirmarEmergenciaRequest(BaseModel):
     usuario_nombre: str | None = Field(default=None, max_length=120)
 
 
+class VecinoASalvoRequest(BaseModel):
+    """Registro de vecino seguro dentro de una emergencia activa."""
+
+    usuario_nombre: str | None = Field(default=None, max_length=120)
+
+
 class NuevaOfertaTrabajoRequest(BaseModel):
     """Pequeña oferta de trabajo vecinal con pago estimado."""
 
@@ -762,11 +768,13 @@ def listar_alimentos(
 async def publicar_alimento(
     titulo: str = Form(...),
     descripcion: str = Form(""),
-    cantidad_raciones: int = Form(2),
+    cantidad_raciones: int = Form(5),
+    porciones_disponibles: int | None = Form(None),
     modalidad: Literal["gratis", "bajo_costo"] = Form("gratis"),
     precio_simbolico: int = Form(0),
     estado_alimento: Literal["cruda_insumos", "lista_para_servir"] = Form("lista_para_servir"),
-    disponible_hasta: str = Form("20:30"),
+    disponible_hasta: str = Form("Hoy hasta las 20:30"),
+    hora_limite_retiro: str | None = Form(None),
     ofertante_id: str | None = Form(None),
     ofertante_nombre: str = Form("Vecino ofertante"),
     direccion_ref: str = Form("Sector del barrio"),
@@ -780,6 +788,8 @@ async def publicar_alimento(
     lat_res, lng_res = _resolver_coordenadas(lat, lng)
     ofertante_id_res = usuario_auth["id"] if usuario_auth else ofertante_id
     ofertante_nombre_res = usuario_auth["nombre"] if usuario_auth else ofertante_nombre
+    porciones_res = porciones_disponibles if porciones_disponibles is not None else cantidad_raciones
+    hora_limite_res = (hora_limite_retiro or disponible_hasta).strip()
 
     imagen_url = (
         "/uploads/alimentos/almuerzo_casero.svg"
@@ -797,11 +807,13 @@ async def publicar_alimento(
         {
             "titulo": titulo,
             "descripcion": descripcion,
-            "cantidad_raciones": cantidad_raciones,
+            "cantidad_raciones": porciones_res,
+            "porciones_disponibles": porciones_res,
             "modalidad": modalidad,
             "precio_simbolico": precio_simbolico,
             "estado_alimento": estado_alimento,
-            "disponible_hasta": disponible_hasta,
+            "disponible_hasta": hora_limite_res,
+            "hora_limite_retiro": hora_limite_res,
             "imagen_url": imagen_url,
             "ofertante_id": ofertante_id_res,
             "ofertante_nombre": ofertante_nombre_res,
@@ -1405,6 +1417,34 @@ async def confirmar_control_emergencia(
         "mensaje": mensaje,
         **res,
         "estado_comunidad": repo.obtener_estado_publico(),
+    }
+
+
+@app.post("/api/emergencias/{emergencia_id}/estoy-a-salvo")
+async def marcar_vecino_a_salvo(
+    emergencia_id: str,
+    payload: VecinoASalvoRequest,
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
+    """Incrementa el contador comunitario de vecinos seguros dentro del área de emergencia."""
+    uid = usuario_auth["id"] if usuario_auth else None
+    nombre = (
+        usuario_auth["nombre"]
+        if usuario_auth
+        else (payload.usuario_nombre or "Vecino/a del barrio")
+    )
+    try:
+        res = repo.registrar_vecino_a_salvo(emergencia_id, uid, nombre)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    mensaje = f"🛡️ {nombre} confirmó estar a salvo ({res['total_vecinos_a_salvo']} vecinos seguros)."
+    await ws_manager.broadcast("vecino_a_salvo", mensaje, emergencia_id)
+    return {
+        "status": "ok",
+        "mensaje": mensaje,
+        **res,
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 

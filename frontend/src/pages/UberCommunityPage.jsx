@@ -50,6 +50,7 @@ export default function UberCommunityPage({
   onFinalizarYCalificar,
   onCrearEmergencia,
   onConfirmarControlEmergencia,
+  onEstoyASalvo,
   onResolverEmergencia,
   onReiniciarDemo,
   easyRead,
@@ -270,7 +271,7 @@ export default function UberCommunityPage({
   return (
     <div className={`relative h-screen w-screen overflow-hidden bg-slate-200 ${easyRead ? 'easy-read' : ''}`}>
       {/* MAPA A PANTALLA COMPLETA */}
-      <div className="absolute inset-0 z-0">
+      <div className="isolate absolute inset-0 z-0">
         <MapaPantallaCompleta
           centro={puntoBusqueda}
           radioMetros={radioMetros}
@@ -287,7 +288,7 @@ export default function UberCommunityPage({
       </div>
 
       {/* BARRA SUPERIOR FLOTANTE */}
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 p-3 sm:p-4">
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-[600] p-3 sm:p-4">
         <div className="pointer-events-auto mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/70 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">
@@ -403,6 +404,9 @@ export default function UberCommunityPage({
                     <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-extrabold">
                       Confirmaciones ≤ 2 m: {totalConfs}/2
                     </span>
+                    <span className="rounded-full bg-emerald-400/90 px-2 py-0.5 text-[10px] font-extrabold text-slate-950">
+                      🛡️ {emgActiva.total_vecinos_a_salvo || 0} a salvo
+                    </span>
                     {distEmg !== null && (
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
@@ -416,11 +420,31 @@ export default function UberCommunityPage({
                   <p className="truncate text-xs text-rose-50">
                     {emgActiva.protocolo?.resumen || emgActiva.descripcion}
                   </p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+                    <a
+                      href="tel:132"
+                      className="inline-flex items-center rounded-lg bg-white/15 px-2 py-1 text-white hover:bg-white/25"
+                    >
+                      🚒 132 Bomberos
+                    </a>
+                    <a
+                      href="tel:133"
+                      className="inline-flex items-center rounded-lg bg-white/15 px-2 py-1 text-white hover:bg-white/25"
+                    >
+                      🚓 133 Policía
+                    </a>
+                    <a
+                      href="tel:131"
+                      className="inline-flex items-center rounded-lg bg-white/15 px-2 py-1 text-white hover:bg-white/25"
+                    >
+                      🚑 131 Ambulancia
+                    </a>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    aria-label="Leer alerta en voz alta"
+                    aria-label="Escuchar resumen de alerta"
                     onClick={() =>
                       leerEnVozAlta(
                         `Alerta vecinal de ${emgActiva.etiqueta} en ${emgActiva.direccion_ref}. ${
@@ -428,10 +452,21 @@ export default function UberCommunityPage({
                         }`
                       )
                     }
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white/20 text-white hover:bg-white/30"
+                    className="inline-flex h-8 items-center justify-center gap-1 rounded-xl bg-white/20 px-2.5 text-[11px] font-extrabold text-white hover:bg-white/30"
                   >
                     <Volume2 className="h-4 w-4" />
+                    <span className="hidden sm:inline">Escuchar resumen</span>
                   </button>
+                  {onEstoyASalvo && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => onEstoyASalvo(emgActiva.id)}
+                      className="shrink-0 rounded-xl bg-emerald-400 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-emerald-300 disabled:opacity-50"
+                    >
+                      🛡️ Estoy a salvo
+                    </button>
+                  )}
                   {!enRango2m && (
                     <button
                       type="button"
@@ -486,7 +521,7 @@ export default function UberCommunityPage({
                 (matchDestacado.voluntario_nombre || '').trim().toLowerCase())
         )
         return (
-          <div className="pointer-events-auto absolute bottom-36 right-3 z-20 max-w-xs rounded-2xl border border-emerald-400 bg-white/95 p-3 shadow-2xl backdrop-blur-md md:bottom-6 md:right-6">
+          <div className="pointer-events-auto absolute bottom-36 right-3 z-[550] max-w-xs rounded-2xl border border-emerald-400 bg-white/95 p-3 shadow-2xl backdrop-blur-md md:bottom-6 md:right-6">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">

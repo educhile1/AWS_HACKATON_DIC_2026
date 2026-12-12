@@ -1,22 +1,37 @@
-import { Clock, MapPin, Star, Utensils } from 'lucide-react'
+import { Clock, MapPin, Star, Utensils, Volume2 } from 'lucide-react'
 import { resolveAssetUrl } from '../../services/api'
+import { leerEnVozAlta } from '../../utils/voz'
 
 export default function TarjetaAlimento({ oferta, onSolicitar, requestingId }) {
   const esGratis = oferta.modalidad === 'gratis'
   const estaLista = oferta.estado_alimento === 'lista_para_servir'
-  const agotada = Number(oferta.raciones_disponibles || 0) <= 0
+  const porciones = Number(oferta.porciones_disponibles ?? oferta.raciones_disponibles ?? 0)
+  const agotada = porciones <= 0
+  const ultimasPorciones = !agotada && porciones <= 2
   const vencida = oferta.vigente === false
   const porVencer =
     !vencida && oferta.minutos_restantes != null && Number(oferta.minutos_restantes) <= 30
   const bloqueada = agotada || vencida
   const isBusy = requestingId === oferta.id
+  const horaLimite = oferta.hora_limite_retiro || oferta.disponible_hasta || 'Hoy hasta las 20:30'
 
   const imgSrc = resolveAssetUrl(oferta.imagen_url)
+
+  const handleEscucharResumen = () => {
+    const precioTxt = esGratis ? 'gratis' : `a bajo costo de ${oferta.precio_simbolico} pesos`
+    const estadoTxt = estaLista ? 'lista para servir' : 'cruda o insumos para cocinar'
+    const dispTxt = agotada ? 'agotada' : `quedan ${porciones} porciones, retiro ${horaLimite}`
+    leerEnVozAlta(
+      `${oferta.titulo}, ofrecido por ${oferta.ofertante_nombre}. ${precioTxt}, ${estadoTxt}. Está a ${
+        oferta.distancia_metros ?? 0
+      } metros, unos ${oferta.minutos_caminando ?? 2} minutos caminando. ${dispTxt}.`
+    )
+  }
 
   return (
     <article
       className={`overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:shadow-md ${
-        vencida ? 'border-slate-200 opacity-85' : 'border-slate-200'
+        vencida || agotada ? 'border-slate-200 opacity-90' : 'border-slate-200'
       }`}
     >
       {/* Fotografía 16:9 */}
@@ -24,13 +39,17 @@ export default function TarjetaAlimento({ oferta, onSolicitar, requestingId }) {
         <img
           src={imgSrc}
           alt={oferta.titulo}
-          className={`h-full w-full object-cover ${vencida ? 'grayscale' : ''}`}
+          className={`h-full w-full object-cover ${vencida || agotada ? 'grayscale' : ''}`}
           loading="lazy"
         />
 
         {/* Badges superiores */}
         <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
-          {vencida ? (
+          {agotada ? (
+            <span className="rounded-full bg-slate-900 px-3 py-1 text-xs font-extrabold tracking-wide text-white shadow-sm">
+              Agotado
+            </span>
+          ) : vencida ? (
             <span className="rounded-full bg-rose-700 px-3 py-1 text-xs font-extrabold tracking-wide text-white shadow-sm">
               Retiro finalizado
             </span>
@@ -48,19 +67,31 @@ export default function TarjetaAlimento({ oferta, onSolicitar, requestingId }) {
           </span>
         </div>
 
-        {/* Raciones disponibles + vigencia */}
-        <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2">
+        {/* Porciones disponibles + hora límite */}
+        <div className="absolute bottom-2.5 left-3 right-3 flex flex-wrap items-center justify-between gap-2">
           {porVencer ? (
             <span className="rounded-full bg-amber-500 px-2.5 py-1 text-xs font-extrabold text-slate-950 shadow">
               Quedan {oferta.minutos_restantes} min
             </span>
           ) : (
             <span className="rounded-full bg-slate-900/85 px-2.5 py-1 text-xs font-bold text-white backdrop-blur-sm">
-              Retiro hasta {oferta.disponible_hasta || '20:30'}
+              Retiro: {horaLimite}
             </span>
           )}
-          <span className="rounded-full bg-white/95 px-2.5 py-1 text-xs font-extrabold text-slate-900 shadow">
-            {agotada ? 'Agotada' : `${oferta.raciones_disponibles} porciones`}
+          <span
+            className={`rounded-full px-2.5 py-1 text-xs font-extrabold shadow ${
+              agotada
+                ? 'bg-rose-600 text-white'
+                : ultimasPorciones
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'bg-white/95 text-slate-900'
+            }`}
+          >
+            {agotada
+              ? 'Agotado (0)'
+              : ultimasPorciones
+                ? `Últimas porciones (${porciones})`
+                : `${porciones} porciones`}
           </span>
         </div>
       </div>
@@ -92,20 +123,32 @@ export default function TarjetaAlimento({ oferta, onSolicitar, requestingId }) {
           </span>
         </div>
 
-        <button
-          type="button"
-          disabled={bloqueada || isBusy}
-          onClick={() => onSolicitar(oferta)}
-          className="mt-3.5 flex min-h-[48px] w-full items-center justify-center rounded-xl bg-slate-900 px-4 py-3 text-sm font-extrabold text-white transition hover:bg-emerald-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-600"
-        >
-          {vencida
-            ? 'Retiro finalizado'
-            : agotada
-              ? 'Sin porciones disponibles'
-              : isBusy
-                ? 'Enviando solicitud...'
-                : 'Solicitar ahora'}
-        </button>
+        <div className="mt-3.5 flex gap-2">
+          <button
+            type="button"
+            onClick={handleEscucharResumen}
+            aria-label="Escuchar resumen de la oferta"
+            className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-extrabold text-amber-950 hover:bg-amber-100"
+          >
+            <Volume2 className="h-4 w-4 shrink-0" />
+            <span>Escuchar resumen</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={bloqueada || isBusy}
+            onClick={() => onSolicitar(oferta)}
+            className="flex min-h-[48px] flex-1 items-center justify-center rounded-2xl bg-slate-900 px-4 py-2.5 text-sm font-extrabold text-white transition hover:bg-emerald-600 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+          >
+            {agotada
+              ? 'Agotado'
+              : vencida
+                ? 'Horario finalizado'
+                : isBusy
+                  ? 'Reservando porción...'
+                  : 'Solicitar ahora'}
+          </button>
+        </div>
       </div>
     </article>
   )

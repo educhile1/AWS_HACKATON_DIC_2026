@@ -14,7 +14,7 @@ export default function PanelDesktop({
   ]
 
   return (
-    <aside className="pointer-events-auto absolute bottom-5 left-5 top-24 z-10 hidden w-[420px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white/95 shadow-2xl backdrop-blur-md md:flex">
+    <aside className="pointer-events-auto absolute bottom-5 left-5 top-24 z-[500] hidden w-[420px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white/95 shadow-2xl backdrop-blur-md md:flex">
       <div className="grid grid-cols-4 border-b border-slate-200 bg-slate-50 p-1.5">
         {tabs.map(({ id, label, Icon }) => (
           <button
