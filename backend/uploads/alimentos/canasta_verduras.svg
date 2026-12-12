@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" role="img" aria-label="Canasta de verduras frescas e insumos">
+  <defs>
+    <linearGradient id="bg2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#dcfce7" />
+      <stop offset="100%" stop-color="#bbf7d0" />
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" fill="url(#bg2)" />
+  <!-- Canasta -->
+  <path d="M210 250 L590 250 L545 385 L255 385 Z" fill="#b45309" stroke="#78350f" stroke-width="6" />
+  <line x1="230" y1="295" x2="570" y2="295" stroke="#92400e" stroke-width="5" />
+  <line x1="245" y1="340" x2="555" y2="340" stroke="#92400e" stroke-width="5" />
+  <!-- Lechuga -->
+  <circle cx="305" cy="225" r="55" fill="#22c55e" stroke="#15803d" stroke-width="5" />
+  <circle cx="290" cy="212" r="32" fill="#4ade80" />
+  <!-- Zapallo -->
+  <ellipse cx="415" cy="215" rx="68" ry="52" fill="#f97316" stroke="#c2410c" stroke-width="5" />
+  <rect x="408" y="150" width="14" height="22" rx="4" fill="#15803d" />
+  <!-- Tomates -->
+  <circle cx="515" cy="225" r="36" fill="#ef4444" stroke="#b91c1c" stroke-width="4" />
+  <circle cx="480" cy="245" r="28" fill="#dc2626" stroke="#991b1b" stroke-width="4" />
+  <!-- Zanahoria -->
+  <path d="M245 245 L335 205 L345 232 L255 262 Z" fill="#fb923c" stroke="#ea580c" stroke-width="3" />
+  <rect x="24" y="24" width="290" height="44" rx="22" fill="#064e3b" opacity="0.9" />
+  <text x="169" y="52" text-anchor="middle" fill="#ffffff" font-family="system-ui,sans-serif" font-size="18" font-weight="700">Insumos Frescos del Barrio</text>
+</svg>

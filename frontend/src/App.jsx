@@ -1,24 +1,22 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertCircle } from 'lucide-react'
-import BandejaMatches from './components/BandejaMatches'
-import BedrockCopilot from './components/BedrockCopilot'
-import CommunityDirectory from './components/CommunityDirectory'
-import ContextControls from './components/ContextControls'
-import EmergenciasBanner from './components/EmergenciasBanner'
-import Header from './components/Header'
-import MapaComunitario from './components/MapaComunitario'
-import SageMakerCard from './components/SageMakerCard'
-import ScenarioBar from './components/ScenarioBar'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ESCENARIOS_DEMO } from './data/escenarios'
+import ArquitectoAwsPage from './pages/ArquitectoAwsPage'
+import UberCommunityPage from './pages/UberCommunityPage'
 import {
+  crearCalificacion,
   crearEmergencia,
   crearRequerimiento,
   enviarPedidoLibre,
+  getAlimentos,
   getEstadoComunidad,
+  guardarUsuario,
   proponerMatch,
+  publicarAlimento,
   resolverEmergencia,
   responderMatch,
   simularCopiloto,
+  solicitarAlimento,
 } from './services/api'
 
 const CENTRO_INICIAL = {
@@ -37,12 +35,24 @@ export default function App() {
   const [bedrockPlan, setBedrockPlan] = useState(null)
   const [pedidoMetadata, setPedidoMetadata] = useState(null)
   const [comunidad, setComunidad] = useState(null)
-  const [proposingAccionId, setProposingAccionId] = useState(null)
-  const [respondingMatchId, setRespondingMatchId] = useState(null)
+  const [ofertasAlimentos, setOfertasAlimentos] = useState([])
+  const [usuarioActual, setUsuarioActual] = useState(null)
   const [statusNotice, setStatusNotice] = useState(null)
   const [loading, setLoading] = useState(false)
-  const [backendOnline, setBackendOnline] = useState(false)
   const [error, setError] = useState(null)
+
+  const cargarAlimentos = useCallback(async (punto, radio) => {
+    try {
+      const res = await getAlimentos({
+        lat: punto.lat,
+        lng: punto.lng,
+        radio_metros: radio,
+      })
+      setOfertasAlimentos(res.ofertas || [])
+    } catch {
+      // mantiene ofertas previas
+    }
+  }, [])
 
   const ejecutarSimulacion = useCallback(
     async (ctx, scenarioId = null, punto = puntoBusqueda, radio = radioMetros) => {
@@ -59,12 +69,8 @@ export default function App() {
         })
         setSagemakerRaw(data.sagemaker_raw)
         setBedrockPlan(data.bedrock_plan)
-        setBackendOnline(true)
       } catch (err) {
-        setBackendOnline(false)
-        setError(
-          `No se pudo conectar con la API de FastAPI (${err.message}). Verifica que el backend esté corriendo en http://localhost:8000.`
-        )
+        setError(`No se pudo conectar con la API (${err.message}).`)
       } finally {
         setLoading(false)
       }
@@ -78,7 +84,9 @@ export default function App() {
       try {
         const estado = await getEstadoComunidad()
         setComunidad(estado)
-        setBackendOnline(true)
+        if (estado?.usuarios?.length) {
+          setUsuarioActual(estado.usuarios[0])
+        }
         if (estado?.barrio?.centro) {
           puntoInit = {
             lat: estado.barrio.centro.lat,
@@ -88,36 +96,92 @@ export default function App() {
           setPuntoBusqueda(puntoInit)
         }
       } catch {
-        setBackendOnline(false)
+        // backend offline
       }
-      await ejecutarSimulacion(ESCENARIOS_DEMO[0].contexto, ESCENARIOS_DEMO[0].id, puntoInit, 500)
+      await Promise.all([
+        cargarAlimentos(puntoInit, 500),
+        ejecutarSimulacion(ESCENARIOS_DEMO[0].contexto, ESCENARIOS_DEMO[0].id, puntoInit, 500),
+      ])
     }
     init()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  const handleChangeRadio = (nuevoRadio) => {
+    setRadioMetros(nuevoRadio)
+    cargarAlimentos(puntoBusqueda, nuevoRadio)
+    ejecutarSimulacion(contexto, activeScenarioId, puntoBusqueda, nuevoRadio)
+  }
+
+  const handleSelectPunto = (nuevoPunto) => {
+    setPuntoBusqueda(nuevoPunto)
+    cargarAlimentos(nuevoPunto, radioMetros)
+    ejecutarSimulacion(contexto, activeScenarioId, nuevoPunto, radioMetros)
+  }
 
   const handleSelectScenario = (escenario) => {
     setContexto(escenario.contexto)
     ejecutarSimulacion(escenario.contexto, escenario.id, puntoBusqueda, radioMetros)
   }
 
-  const handleChangeRadio = (nuevoRadio) => {
-    setRadioMetros(nuevoRadio)
-    ejecutarSimulacion(contexto, activeScenarioId, puntoBusqueda, nuevoRadio)
+  const handleGuardarPerfil = async (datos) => {
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await guardarUsuario(datos)
+      setUsuarioActual(res.usuario)
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
+      setStatusNotice(`Perfil de ${res.usuario.nombre} guardado correctamente.`)
+    } catch (err) {
+      setError(`Error al guardar perfil: ${err.message}`)
+    } finally {
+      setLoading(false)
+    }
   }
 
-  const handleSelectPunto = (nuevoPunto) => {
-    setPuntoBusqueda(nuevoPunto)
-    ejecutarSimulacion(contexto, activeScenarioId, nuevoPunto, radioMetros)
+  const handlePublicarAlimento = async (formData) => {
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await publicarAlimento(formData)
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
+      await cargarAlimentos(puntoBusqueda, radioMetros)
+      const nCount = res.notificaciones_generadas?.length || 0
+      setStatusNotice(
+        `¡Alimento publicado! Se enviaron ${nCount} notificaciones inteligentes a vecinos cercanos.`
+      )
+    } catch (err) {
+      setError(`Error al publicar alimento: ${err.message}`)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleSolicitarAlimento = async (oferta) => {
+    setError(null)
+    try {
+      const res = await solicitarAlimento(oferta.id, {
+        solicitante_id: usuarioActual?.id || null,
+        solicitante_nombre: usuarioActual?.nombre || 'Vecino/a del barrio',
+        direccion_ref: puntoBusqueda.direccion,
+        lat: puntoBusqueda.lat,
+        lng: puntoBusqueda.lng,
+      })
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
+      await cargarAlimentos(puntoBusqueda, radioMetros)
+      setStatusNotice(res.mensaje)
+    } catch (err) {
+      setError(`No se pudo solicitar el alimento: ${err.message}`)
+    }
   }
 
   const handleEnviarPedidoLibre = async (texto) => {
     setLoading(true)
     setError(null)
-    setStatusNotice(null)
     setActiveScenarioId(null)
     try {
       const data = await enviarPedidoLibre(texto, {
+        solicitante: usuarioActual?.nombre || 'Vecino/a en demo',
         lat: puntoBusqueda.lat,
         lng: puntoBusqueda.lng,
         direccion_ref: puntoBusqueda.direccion,
@@ -130,17 +194,12 @@ export default function App() {
         tipo_mensaje: data.tipo_mensaje,
         pilares_detectados: data.pilares_detectados,
       })
+      if (data.estado_comunidad) setComunidad(data.estado_comunidad)
       if (data.es_emergencia) {
-        setStatusNotice(
-          'Emergencia detectada: publicada en difusión general para todo el barrio sin requerir match.'
-        )
+        setStatusNotice('Emergencia publicada en difusión general para todo el barrio.')
       }
-      if (data.estado_comunidad) {
-        setComunidad(data.estado_comunidad)
-      }
-      setBackendOnline(true)
     } catch (err) {
-      setError(`Error al procesar pedido libre: ${err.message}`)
+      setError(`Error al procesar pedido: ${err.message}`)
     } finally {
       setLoading(false)
     }
@@ -149,23 +208,19 @@ export default function App() {
   const handleCrearRequerimiento = async (payload) => {
     setLoading(true)
     setError(null)
-    setStatusNotice(null)
-    setActiveScenarioId(null)
     try {
       const data = await crearRequerimiento(payload)
       setSagemakerRaw(data.sagemaker_raw)
       setBedrockPlan(data.bedrock_plan)
       setPedidoMetadata({
         texto_original: payload.descripcion,
-        tipo_mensaje: `Requerimiento Geolocalizado (${payload.pilar})`,
+        tipo_mensaje: `Requerimiento (${payload.pilar})`,
         pilares_detectados: [payload.pilar],
       })
-      if (data.estado_comunidad) {
-        setComunidad(data.estado_comunidad)
-      }
-      setBackendOnline(true)
+      if (data.estado_comunidad) setComunidad(data.estado_comunidad)
+      setStatusNotice(`Solicitud de ${payload.pilar} publicada en el mapa.`)
     } catch (err) {
-      setError(`Error al crear requerimiento geolocalizado: ${err.message}`)
+      setError(`Error al crear solicitud: ${err.message}`)
     } finally {
       setLoading(false)
     }
@@ -173,9 +228,7 @@ export default function App() {
 
   const handleProponerMatch = async (accion) => {
     if (!accion.voluntario_asignado) return
-    setProposingAccionId(accion.id)
     setError(null)
-    setStatusNotice(null)
     try {
       const vol = accion.voluntario_asignado
       const dest = accion.destinatario_o_comercio || {}
@@ -187,6 +240,7 @@ export default function App() {
         voluntario_id: vol.id,
         voluntario_nombre: vol.nombre,
         voluntario_telefono: vol.telefono || '',
+        solicitante_id: usuarioActual?.id || null,
         destinatario: dest.nombre || 'Vecino/a',
         direccion_ref: dest.ubicacion || 'Barrio',
         distancia_metros: vol.distancia_metros || 0,
@@ -196,52 +250,58 @@ export default function App() {
         lat_destino: dest.lat,
         lng_destino: dest.lng,
       })
-      if (res.estado_comunidad) {
-        setComunidad(res.estado_comunidad)
-      }
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
       setStatusNotice(res.mensaje)
     } catch (err) {
       setError(`No se pudo proponer el match: ${err.message}`)
-    } finally {
-      setProposingAccionId(null)
     }
   }
 
   const handleResponderMatch = async (matchId, decision) => {
-    setRespondingMatchId(matchId)
     setError(null)
-    setStatusNotice(null)
     try {
       const res = await responderMatch(matchId, {
         decision,
         reasignar_automaticamente: true,
         radio_metros: Math.max(radioMetros, 500),
       })
-      if (res.estado_comunidad) {
-        setComunidad(res.estado_comunidad)
-      }
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
       setStatusNotice(res.mensaje)
     } catch (err) {
       setError(`No se pudo responder el match: ${err.message}`)
-    } finally {
-      setRespondingMatchId(null)
+    }
+  }
+
+  const handleFinalizarYCalificar = async (payload) => {
+    setError(null)
+    try {
+      const res = await crearCalificacion(payload)
+      if (res.estado_comunidad) {
+        setComunidad(res.estado_comunidad)
+        if (usuarioActual) {
+          const actualizado = res.estado_comunidad.usuarios?.find((u) => u.id === usuarioActual.id)
+          if (actualizado) setUsuarioActual(actualizado)
+        }
+      }
+      await cargarAlimentos(puntoBusqueda, radioMetros)
+      setStatusNotice(res.mensaje)
+    } catch (err) {
+      setError(`No se pudo registrar calificación: ${err.message}`)
     }
   }
 
   const handleCrearEmergencia = async (payload) => {
     setLoading(true)
     setError(null)
-    setStatusNotice(null)
     try {
       const res = await crearEmergencia(payload)
-      if (res.estado_comunidad) {
-        setComunidad(res.estado_comunidad)
-      }
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
+      const amCount = res.adultos_mayores_en_zona?.length || 0
       setStatusNotice(
-        `Alerta general publicada (${res.emergencia.etiqueta}): visible para todo el barrio sin espera de match.`
+        `Alerta (${res.emergencia.etiqueta}) difundida. ${amCount} adultos mayores priorizados en zona.`
       )
     } catch (err) {
-      setError(`No se pudo publicar la emergencia: ${err.message}`)
+      setError(`Error al enviar alerta: ${err.message}`)
     } finally {
       setLoading(false)
     }
@@ -252,103 +312,80 @@ export default function App() {
     setError(null)
     try {
       const res = await resolverEmergencia(emergenciaId)
-      if (res.estado_comunidad) {
-        setComunidad(res.estado_comunidad)
-      }
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
       setStatusNotice(res.mensaje)
     } catch (err) {
-      setError(`No se pudo marcar la emergencia como controlada: ${err.message}`)
+      setError(`Error al controlar alerta: ${err.message}`)
     } finally {
       setLoading(false)
     }
   }
 
-  const matches = comunidad?.matches || []
-  const emergencias = comunidad?.emergencias_activas || []
-
   return (
-    <div className={`min-h-screen bg-amber-50/40 pb-12 ${easyRead ? 'easy-read' : ''}`}>
-      <Header
-        easyRead={easyRead}
-        onToggleEasyRead={() => setEasyRead((v) => !v)}
-        backendOnline={backendOnline}
-        barrioNombre={comunidad?.barrio?.nombre}
-      />
-
-      <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
-        {error && (
-          <div className="mb-5 flex items-center gap-2.5 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900">
-            <AlertCircle className="h-5 w-5 shrink-0 text-rose-600" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {statusNotice && (
-          <div className="mb-5 rounded-2xl border border-sky-300 bg-sky-50 px-4 py-2.5 text-xs font-bold text-sky-900 sm:text-sm">
-            {statusNotice}
-          </div>
-        )}
-
-        <EmergenciasBanner
-          emergencias={emergencias}
-          puntoBusqueda={puntoBusqueda}
-          onCrearEmergencia={handleCrearEmergencia}
-          onResolverEmergencia={handleResolverEmergencia}
-          loading={loading}
+    <BrowserRouter>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <UberCommunityPage
+              comunidad={comunidad}
+              ofertasAlimentos={ofertasAlimentos}
+              usuarioActual={usuarioActual}
+              onCambiarUsuario={(u) => {
+                setUsuarioActual(u)
+                setStatusNotice(`Sesión cambiada a ${u.nombre}`)
+              }}
+              onGuardarPerfil={handleGuardarPerfil}
+              puntoBusqueda={puntoBusqueda}
+              onSelectPunto={handleSelectPunto}
+              radioMetros={radioMetros}
+              onChangeRadio={handleChangeRadio}
+              onPublicarAlimento={handlePublicarAlimento}
+              onSolicitarAlimento={handleSolicitarAlimento}
+              onCrearRequerimiento={handleCrearRequerimiento}
+              onResponderMatch={handleResponderMatch}
+              onFinalizarYCalificar={handleFinalizarYCalificar}
+              onCrearEmergencia={handleCrearEmergencia}
+              onResolverEmergencia={handleResolverEmergencia}
+              easyRead={easyRead}
+              onToggleEasyRead={() => setEasyRead((v) => !v)}
+              loading={loading}
+              notice={statusNotice}
+              error={error}
+            />
+          }
         />
-
-        <ScenarioBar
-          activeScenarioId={activeScenarioId}
-          onSelectScenario={handleSelectScenario}
-          loading={loading}
-        />
-
-        <MapaComunitario
-          comunidad={comunidad}
-          bedrockPlan={bedrockPlan}
-          matches={matches}
-          puntoBusqueda={puntoBusqueda}
-          radioMetros={radioMetros}
-          onChangeRadio={handleChangeRadio}
-          onSelectPunto={handleSelectPunto}
-          onCrearRequerimiento={handleCrearRequerimiento}
-          loading={loading}
-        />
-
-        {/* Layout principal en 2 columnas */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Columna Izquierda: Contexto + Salida Cruda SageMaker */}
-          <div className="space-y-5 lg:col-span-5">
-            <ContextControls
+        <Route
+          path="/arquitecto"
+          element={
+            <ArquitectoAwsPage
+              easyRead={easyRead}
+              onToggleEasyRead={() => setEasyRead((v) => !v)}
+              activeScenarioId={activeScenarioId}
+              onSelectScenario={handleSelectScenario}
               contexto={contexto}
               onChangeContexto={setContexto}
-              onSimular={(ctx) => ejecutarSimulacion(ctx, null, puntoBusqueda, radioMetros)}
+              onSimular={ejecutarSimulacion}
               onEnviarPedidoLibre={handleEnviarPedidoLibre}
-              loading={loading}
-            />
-            <SageMakerCard sagemakerRaw={sagemakerRaw} />
-          </div>
-
-          {/* Columna Derecha: Copiloto Bedrock + Bandeja Match Bilateral + Directorio */}
-          <div className="lg:col-span-7">
-            <BedrockCopilot
+              sagemakerRaw={sagemakerRaw}
               bedrockPlan={bedrockPlan}
-              matches={matches}
+              pedidoMetadata={pedidoMetadata}
+              comunidad={comunidad}
+              puntoBusqueda={puntoBusqueda}
+              radioMetros={radioMetros}
+              onChangeRadio={handleChangeRadio}
+              onSelectPunto={handleSelectPunto}
+              onCrearRequerimiento={handleCrearRequerimiento}
               onProponerMatch={handleProponerMatch}
               onResponderMatch={handleResponderMatch}
-              proposingAccionId={proposingAccionId}
-              respondingMatchId={respondingMatchId}
-              pedidoMetadata={pedidoMetadata}
+              onCrearEmergencia={handleCrearEmergencia}
+              onResolverEmergencia={handleResolverEmergencia}
+              loading={loading}
             />
-            <BandejaMatches
-              matches={matches}
-              onResponderMatch={handleResponderMatch}
-              respondingMatchId={respondingMatchId}
-            />
-            <CommunityDirectory comunidad={comunidad} />
-          </div>
-        </div>
-      </main>
-    </div>
+          }
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
   )
 }

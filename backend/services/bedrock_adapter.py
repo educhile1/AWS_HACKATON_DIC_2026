@@ -1297,3 +1297,88 @@ def interpretar_pedido_libre(
         "sagemaker_raw": sagemaker_raw,
         "bedrock_plan": bedrock_plan,
     }
+
+
+def generar_notificaciones_alimento(
+    oferta: dict[str, Any],
+    vecinos_alimentacion: list[dict[str, Any]],
+    prediccion_sagemaker: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Genera notificaciones prioritarias para vecinos cercanos con necesidad 'Alimentación'."""
+    modalidad_txt = (
+        "GRATIS"
+        if oferta.get("modalidad") == "gratis"
+        else f"Bajo costo (${oferta.get('precio_simbolico', 0)})"
+    )
+    estado_txt = (
+        "lista para servir"
+        if oferta.get("estado_alimento") == "lista_para_servir"
+        else "cruda / insumos para cocinar"
+    )
+    prob_mesa = float(prediccion_sagemaker.get("prob_excedente_alimentos", 0.5))
+
+    notificaciones: list[dict[str, Any]] = []
+    for vecino in vecinos_alimentacion:
+        dist = int(vecino.get("distancia_metros", 0))
+        mins = max(1, int(round(dist / 80.0)))
+        notificaciones.append(
+            {
+                "id": f"notif-{uuid.uuid4().hex[:6]}",
+                "usuario_id": vecino["id"],
+                "usuario_nombre": vecino["nombre"],
+                "alimento_id": oferta["id"],
+                "distancia_metros": dist,
+                "minutos_caminando": mins,
+                "prioridad": "alta" if prob_mesa >= 0.45 or dist <= 400 else "media",
+                "titulo": f"Nueva comida {modalidad_txt} a {dist} m ({mins} min caminando)",
+                "mensaje": (
+                    f"Hola {vecino['nombre']}, {oferta['ofertante_nombre']} publicó «{oferta['titulo']}» "
+                    f"({estado_txt}, {oferta['raciones_disponibles']} porciones) a solo {dist} m de tu casa."
+                ),
+                "creada_en": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+    return notificaciones
+
+
+def generar_protocolo_emergencia(
+    emergencia: dict[str, Any],
+    adultos_mayores_en_zona: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Genera protocolo claro de emergencia destacando adultos mayores en la zona afectada."""
+    tipo = emergencia.get("tipo", "robo")
+    meta = CATALOGO_EMERGENCIAS.get(tipo, CATALOGO_EMERGENCIAS["robo"])
+
+    if adultos_mayores_en_zona:
+        nombres = ", ".join(
+            f"{am['nombre']} ({am['direccion_ref']}, {am.get('distancia_metros', '?')} m)"
+            for am in adultos_mayores_en_zona[:3]
+        )
+        resguardo_texto = (
+            f"ATENCIÓN PRIORITARIA: Se detectaron {len(adultos_mayores_en_zona)} adultos mayores "
+            f"en la zona afectada: {nombres}. Priorizar contacto y resguardo inmediato."
+        )
+    else:
+        resguardo_texto = (
+            "No hay adultos mayores registrados dentro del radio crítico inmediato, "
+            "mantener vigilancia preventiva en todo el barrio."
+        )
+
+    return {
+        "titulo": f"Protocolo Bedrock — {meta['etiqueta']}",
+        "resumen": (
+            f"Alerta activa en {emergencia.get('direccion_ref', 'el barrio')}. "
+            f"{resguardo_texto}"
+        ),
+        "pasos": meta["recomendaciones"],
+        "adultos_mayores_priorizados": [
+            {
+                "id": am["id"],
+                "nombre": am["nombre"],
+                "direccion_ref": am["direccion_ref"],
+                "condicion_movilidad": am.get("condicion_movilidad", ""),
+                "distancia_metros": am.get("distancia_metros"),
+            }
+            for am in adultos_mayores_en_zona
+        ],
+    }

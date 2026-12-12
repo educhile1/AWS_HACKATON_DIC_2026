@@ -1,27 +1,37 @@
 """API REST en FastAPI para NexoVecinal AI.
 
-Soporta geolocalización real (Haversine), match bilateral (necesidad <-> aceptación)
-y difusión general inmediata para emergencias vecinales (robo, incendio, niños/animales perdidos).
+Soporta vista estilo Uber/Uber Eats, roles duales, publicación de alimentos con
+subida de imágenes (`/uploads/alimentos/`), geolocalización Haversine, match
+bilateral con calificaciones bidireccionales y alertas urgentes con protocolo.
 """
 
 from __future__ import annotations
 
+import shutil
 import sys
+import uuid
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 BACKEND_DIR = Path(__file__).resolve().parent
+UPLOADS_DIR = BACKEND_DIR / "uploads"
+ALIMENTOS_UPLOADS_DIR = UPLOADS_DIR / "alimentos"
+ALIMENTOS_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from services.bedrock_adapter import (  # noqa: E402
     CATALOGO_EMERGENCIAS,
     buscar_siguiente_voluntario,
+    generar_notificaciones_alimento,
     generar_plan_comunitario,
+    generar_protocolo_emergencia,
     interpretar_pedido_libre,
 )
 from services.repository import ComunidadRepository, calcular_distancia_metros  # noqa: E402
@@ -29,8 +39,8 @@ from services.sagemaker_adapter import predecir_necesidades_barrio  # noqa: E402
 
 app = FastAPI(
     title="NexoVecinal AI API",
-    description="API comunitaria de apoyo mutuo: SageMaker + Bedrock + Geo Haversine + Match Bilateral + Emergencias.",
-    version="1.2.0",
+    description="API comunitaria de apoyo mutuo: Uber/Uber Eats vecinal + SageMaker + Bedrock + Geo Haversine.",
+    version="2.0.0",
 )
 
 app.add_middleware(
@@ -40,6 +50,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 
 repo = ComunidadRepository()
 
@@ -85,6 +97,30 @@ class NuevoRequerimientoRequest(BaseModel):
     radio_metros: int = Field(default=500, ge=100, le=5000)
 
 
+class UsuarioPerfilRequest(BaseModel):
+    """Perfil de usuario con roles duales (necesidades + capacidades)."""
+
+    id: str | None = None
+    nombre: str = Field(..., min_length=2, max_length=120)
+    email: str = Field(..., min_length=4, max_length=160)
+    descripcion: str = Field(default="", max_length=400)
+    direccion_ref: str = Field(default="Villa Esperanza Norte", max_length=180)
+    lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    lng: float | None = Field(default=None, ge=-180.0, le=180.0)
+    necesidades: list[str] = Field(default_factory=list)
+    capacidades: list[str] = Field(default_factory=list)
+
+
+class SolicitarAlimentoRequest(BaseModel):
+    """Solicitud de una ración de alimento publicada en el feed."""
+
+    solicitante_id: str | None = None
+    solicitante_nombre: str = Field(default="Vecino/a del barrio", min_length=2, max_length=120)
+    direccion_ref: str = Field(default="Punto del solicitante", max_length=180)
+    lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    lng: float | None = Field(default=None, ge=-180.0, le=180.0)
+
+
 class ProponerMatchRequest(BaseModel):
     """Propuesta de match entre una necesidad/oferta y un voluntario cercano."""
 
@@ -95,6 +131,7 @@ class ProponerMatchRequest(BaseModel):
     voluntario_id: str
     voluntario_nombre: str
     voluntario_telefono: str = ""
+    solicitante_id: str | None = None
     destinatario: str
     direccion_ref: str = "Barrio"
     distancia_metros: int = 0
@@ -112,6 +149,18 @@ class ResponderMatchRequest(BaseModel):
     motivo: str | None = Field(default=None, max_length=240)
     reasignar_automaticamente: bool = Field(default=True)
     radio_metros: int = Field(default=1000, ge=100, le=5000)
+
+
+class NuevaCalificacionRequest(BaseModel):
+    """Calificación bidireccional entre quien entregó y quien recibió la ayuda."""
+
+    match_id: str | None = None
+    rol_evaluador: Literal["entregador", "receptor"]
+    evaluador_nombre: str = Field(default="Vecino/a", max_length=120)
+    evaluado_id: str | None = None
+    evaluado_nombre: str = Field(..., min_length=2, max_length=120)
+    estrellas: int = Field(..., ge=1, le=5)
+    comentario: str = Field(default="", max_length=300)
 
 
 class NuevaEmergenciaRequest(BaseModel):
@@ -166,8 +215,171 @@ def health() -> dict[str, str]:
 
 @app.get("/api/estado-comunidad")
 def obtener_estado_comunidad() -> dict[str, Any]:
-    """Retorna el estado actual de la red vecinal desde el repositorio local."""
+    """Retorna el estado actual completo de la red vecinal."""
     return repo.obtener_estado_completo()
+
+
+# --- Usuarios / Roles Duales ---
+
+
+@app.get("/api/usuarios")
+def listar_usuarios() -> dict[str, Any]:
+    """Lista los perfiles de vecinos registrados."""
+    usuarios = repo.listar_usuarios()
+    return {"usuarios": usuarios, "total": len(usuarios)}
+
+
+@app.post("/api/usuarios")
+def guardar_usuario(payload: UsuarioPerfilRequest) -> dict[str, Any]:
+    """Crea o actualiza el perfil de un vecino con sus necesidades y capacidades."""
+    usuario = repo.guardar_usuario(payload.model_dump())
+    estado = repo.obtener_estado_completo()
+    return {
+        "status": "ok",
+        "usuario": usuario,
+        "estado_comunidad": estado,
+    }
+
+
+# --- Alimentos estilo Uber Eats + Subida de Imágenes + Notificación Inteligente ---
+
+
+@app.get("/api/alimentos")
+def listar_alimentos(
+    lat: float | None = None,
+    lng: float | None = None,
+    radio_metros: int | None = None,
+) -> dict[str, Any]:
+    """Lista las ofertas de comida disponibles con distancia exacta y tiempo caminando."""
+    ofertas = repo.listar_ofertas_alimentos(lat=lat, lng=lng, radio_metros=radio_metros)
+    return {"ofertas": ofertas, "total": len(ofertas)}
+
+
+@app.post("/api/alimentos")
+async def publicar_alimento(
+    titulo: str = Form(...),
+    descripcion: str = Form(""),
+    cantidad_raciones: int = Form(2),
+    modalidad: Literal["gratis", "bajo_costo"] = Form("gratis"),
+    precio_simbolico: int = Form(0),
+    estado_alimento: Literal["cruda_insumos", "lista_para_servir"] = Form("lista_para_servir"),
+    ofertante_id: str | None = Form(None),
+    ofertante_nombre: str = Form("Vecino ofertante"),
+    direccion_ref: str = Form("Sector del barrio"),
+    lat: float | None = Form(None),
+    lng: float | None = Form(None),
+    radio_notificacion: int = Form(1000),
+    imagen: UploadFile | None = File(None),
+) -> dict[str, Any]:
+    """Publica una oferta de comida con imagen opcional y notifica a vecinos con necesidad Alimentación."""
+    lat_res, lng_res = _resolver_coordenadas(lat, lng)
+
+    imagen_url = (
+        "/uploads/alimentos/almuerzo_casero.svg"
+        if estado_alimento == "lista_para_servir"
+        else "/uploads/alimentos/canasta_verduras.svg"
+    )
+
+    if imagen is not None and imagen.filename:
+        ext = Path(imagen.filename).suffix.lower()
+        if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}:
+            ext = ".jpg"
+        nombre_archivo = f"comida-{uuid.uuid4().hex[:8]}{ext}"
+        destino = ALIMENTOS_UPLOADS_DIR / nombre_archivo
+        with destino.open("wb") as buffer:
+            shutil.copyfileobj(imagen.file, buffer)
+        imagen_url = f"/uploads/alimentos/{nombre_archivo}"
+
+    oferta = repo.registrar_oferta_alimento(
+        {
+            "titulo": titulo,
+            "descripcion": descripcion,
+            "cantidad_raciones": cantidad_raciones,
+            "modalidad": modalidad,
+            "precio_simbolico": precio_simbolico,
+            "estado_alimento": estado_alimento,
+            "imagen_url": imagen_url,
+            "ofertante_id": ofertante_id,
+            "ofertante_nombre": ofertante_nombre,
+            "direccion_ref": direccion_ref,
+            "lat": lat_res,
+            "lng": lng_res,
+        }
+    )
+
+    # Notificación inteligente: Haversine + SageMaker + Bedrock
+    usuarios = repo.listar_usuarios()
+    vecinos_alimentacion: list[dict[str, Any]] = []
+    for u in usuarios:
+        if ofertante_id and u.get("id") == ofertante_id:
+            continue
+        necesidades_norm = [n.lower() for n in u.get("necesidades", [])]
+        if any("aliment" in n for n in necesidades_norm):
+            u_lat = float(u.get("lat", lat_res))
+            u_lng = float(u.get("lng", lng_res))
+            dist = calcular_distancia_metros(lat_res, lng_res, u_lat, u_lng)
+            if dist <= radio_notificacion:
+                copia = dict(u)
+                copia["distancia_metros"] = dist
+                vecinos_alimentacion.append(copia)
+    vecinos_alimentacion.sort(key=lambda item: item["distancia_metros"])
+
+    sagemaker_raw = predecir_necesidades_barrio(
+        {
+            "temperatura": 18.0,
+            "lluvia": 0,
+            "hora_del_dia": 19,
+            "dia_semana": 3,
+            "dias_sin_contacto_mayor": 2,
+            "cierre_comercio_proximo": 1,
+            "solicitudes_abiertas": len(vecinos_alimentacion) + 2,
+        }
+    )
+    notificaciones = generar_notificaciones_alimento(oferta, vecinos_alimentacion, sagemaker_raw)
+    repo.registrar_notificaciones(notificaciones)
+    estado = repo.obtener_estado_completo()
+
+    return {
+        "status": "ok",
+        "oferta": oferta,
+        "notificaciones_generadas": notificaciones,
+        "sagemaker_raw": sagemaker_raw,
+        "estado_comunidad": estado,
+    }
+
+
+@app.post("/api/alimentos/{alimento_id}/solicitar")
+def solicitar_alimento(alimento_id: str, payload: SolicitarAlimentoRequest) -> dict[str, Any]:
+    """Solicita una ración de comida y genera el match bilateral con el ofertante."""
+    lat_res, lng_res = _resolver_coordenadas(payload.lat, payload.lng)
+    try:
+        resultado = repo.solicitar_alimento(
+            alimento_id=alimento_id,
+            solicitante_id=payload.solicitante_id,
+            solicitante_nombre=payload.solicitante_nombre.strip(),
+            lat=lat_res,
+            lng=lng_res,
+            direccion_ref=payload.direccion_ref,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    estado = repo.obtener_estado_completo()
+    return {
+        "status": "ok",
+        "mensaje": (
+            f"Solicitud enviada a {resultado['oferta']['ofertante_nombre']}. "
+            f"Esperando aceptación para coordinar entrega."
+        ),
+        "oferta": resultado["oferta"],
+        "match": resultado["match"],
+        "estado_comunidad": estado,
+    }
+
+
+# --- Simulador ML / Copiloto / Requerimientos ---
 
 
 @app.post("/api/simular-copiloto")
@@ -234,6 +446,11 @@ def procesar_pedido_libre(payload: PedidoLibreRequest) -> dict[str, Any]:
     if payload.registrar_en_bd:
         if resultado.get("es_emergencia"):
             emg_info = resultado["emergencia_detectada"]
+            mayores_zona = repo.filtrar_entidades_por_radio(lat, lng, 1000)["adultos_mayores"]
+            protocolo = generar_protocolo_emergencia(
+                {"tipo": emg_info["tipo"], "direccion_ref": payload.direccion_ref or "Sector del barrio"},
+                mayores_zona,
+            )
             emergencia_registrada = repo.registrar_emergencia(
                 {
                     "tipo": emg_info["tipo"],
@@ -244,6 +461,8 @@ def procesar_pedido_libre(payload: PedidoLibreRequest) -> dict[str, Any]:
                     "direccion_ref": payload.direccion_ref or "Sector del barrio",
                     "lat": lat,
                     "lng": lng,
+                    "protocolo": protocolo,
+                    "adultos_mayores_en_zona": protocolo["adultos_mayores_priorizados"],
                 }
             )
         else:
@@ -334,6 +553,9 @@ def crear_requerimiento_geolocalizado(payload: NuevoRequerimientoRequest) -> dic
     }
 
 
+# --- Matches Bilaterales y Calificaciones Bidireccionales ---
+
+
 @app.get("/api/matches")
 def listar_matches() -> dict[str, Any]:
     """Lista todos los matches bilaterales del barrio."""
@@ -415,6 +637,43 @@ def responder_match(match_id: str, payload: ResponderMatchRequest) -> dict[str, 
     }
 
 
+@app.post("/api/matches/{match_id}/finalizar")
+def finalizar_match(match_id: str) -> dict[str, Any]:
+    """Finaliza un match completado para dar paso a la calificación bidireccional."""
+    try:
+        match_obj = repo.finalizar_match(match_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    estado = repo.obtener_estado_completo()
+    return {
+        "status": "ok",
+        "mensaje": "Ayuda finalizada. ¡Ya pueden calificarse mutuamente!",
+        "match": match_obj,
+        "estado_comunidad": estado,
+    }
+
+
+@app.post("/api/calificaciones")
+def registrar_calificacion(payload: NuevaCalificacionRequest) -> dict[str, Any]:
+    """Registra una calificación bidireccional (1-5 estrellas) y recalcula promedio."""
+    try:
+        res = repo.registrar_calificacion(payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    estado = repo.obtener_estado_completo()
+    return {
+        "status": "ok",
+        "mensaje": f"Calificación de {payload.estrellas} estrellas registrada para {payload.evaluado_nombre}.",
+        **res,
+        "estado_comunidad": estado,
+    }
+
+
+# --- Emergencias Generales con Protocolo Bedrock ---
+
+
 @app.get("/api/emergencias")
 def listar_emergencias() -> dict[str, Any]:
     """Retorna todas las emergencias generales activas (sin filtro de radio)."""
@@ -424,9 +683,18 @@ def listar_emergencias() -> dict[str, Any]:
 
 @app.post("/api/emergencias")
 def crear_emergencia_general(payload: NuevaEmergenciaRequest) -> dict[str, Any]:
-    """Publica una emergencia en difusión general inmediata sin match ni aceptación."""
+    """Publica emergencia en difusión general con protocolo y adultos mayores en zona."""
     meta = CATALOGO_EMERGENCIAS[payload.tipo]
     lat, lng = _resolver_coordenadas(payload.lat, payload.lng)
+
+    mayores_en_zona = repo.filtrar_entidades_por_radio(lat, lng, 1000)["adultos_mayores"]
+    protocolo = generar_protocolo_emergencia(
+        {
+            "tipo": payload.tipo,
+            "direccion_ref": payload.direccion_ref.strip() or "Sector del barrio",
+        },
+        mayores_en_zona,
+    )
 
     emergencia = repo.registrar_emergencia(
         {
@@ -438,6 +706,8 @@ def crear_emergencia_general(payload: NuevaEmergenciaRequest) -> dict[str, Any]:
             "direccion_ref": payload.direccion_ref.strip() or "Sector del barrio",
             "lat": lat,
             "lng": lng,
+            "protocolo": protocolo,
+            "adultos_mayores_en_zona": protocolo["adultos_mayores_priorizados"],
         }
     )
     estado = repo.obtener_estado_completo()
@@ -446,6 +716,8 @@ def crear_emergencia_general(payload: NuevaEmergenciaRequest) -> dict[str, Any]:
         "difusion": "general",
         "requiere_aceptacion": False,
         "emergencia": emergencia,
+        "protocolo": protocolo,
+        "adultos_mayores_en_zona": protocolo["adultos_mayores_priorizados"],
         "mensaje_difusion": (
             f"[ALERTA GENERAL - {meta['etiqueta'].upper()}] {emergencia['titulo']}. "
             f"Ubicación: {emergencia['direccion_ref']}. {emergencia['descripcion']}"

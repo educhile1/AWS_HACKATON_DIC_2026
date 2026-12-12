@@ -156,15 +156,25 @@ El script entrena el modelo ML si aún no existe, levanta FastAPI en `http://loc
 
 ---
 
+## Rutas de la Aplicación
+
+- **`/` (Experiencia Vecino — Estilo Uber / Uber Eats):** Mapa a pantalla completa, barra lateral flotante en desktop, bottom-sheet deslizable y barra de 4 pestañas en móvil (`Explorar`, `Publicar`, `En Curso`, `Mi Perfil`), tarjetas de alimentos con subida de foto (`/uploads/alimentos/`), alertas urgentes con protocolo Bedrock para adultos mayores y calificaciones bidireccionales de 1 a 5 estrellas.
+- **`/arquitecto` (Vista Arquitecto AWS para Jueces):** Panel técnico separado con las variables de contexto del barrio, salida cruda de Amazon SageMaker, prompt estructurado de Amazon Bedrock y los 3 escenarios demo en 1 clic.
+
+---
+
 ## Endpoints de la API (`backend/main.py`)
 
-- `GET /api/estado-comunidad` — Estado completo de voluntarios, adultos mayores, comercios, solicitudes, matches y emergencias activas.
+- `GET /api/estado-comunidad` — Estado completo de usuarios, alimentos, voluntarios, adultos mayores, matches y emergencias.
+- `GET /api/usuarios` / `POST /api/usuarios` — Perfiles con roles duales (`necesidades` + `capacidades`).
+- `GET /api/alimentos` / `POST /api/alimentos` (`multipart/form-data`) — Publicación con subida de imagen en `backend/uploads/alimentos/` + notificación inteligente por proximidad.
+- `POST /api/alimentos/{id}/solicitar` — Solicitud de alimento con match bilateral.
 - `POST /api/simular-copiloto` — Ejecuta SageMaker → filtrado Haversine (`lat`, `lng`, `radio_metros`) → Bedrock.
 - `POST /api/pedido-libre` — Clasifica texto informal; si detecta emergencia la difunde en general, si no propone match dentro del `radio_metros`.
 - `POST /api/requerimientos` — Crea un requerimiento geolocalizado desde el mapa y dispara propuesta de match por cercanía.
-- `GET /api/matches` / `POST /api/matches/proponer` / `POST /api/matches/{id}/responder` — Flujo bilateral **Necesidad ↔ Aceptación** (con reasignación automática ante rechazo).
-- `GET /api/emergencias` / `POST /api/emergencias` / `POST /api/emergencias/{id}/resolver` — Difusión general inmediata de **robos, incendios, niños perdidos y animales perdidos** sin filtro de radio ni confirmación previa.
-- `POST /api/coordinar-accion` — Persiste la coordinación ejecutada en `comunidad_db.json`.
+- `GET /api/matches` / `POST /api/matches/proponer` / `POST /api/matches/{id}/responder` / `POST /api/matches/{id}/finalizar` — Flujo bilateral **Necesidad ↔ Aceptación** y cierre.
+- `POST /api/calificaciones` — Calificación bidireccional (1–5 estrellas) con recálculo automático de reputación.
+- `GET /api/emergencias` / `POST /api/emergencias` / `POST /api/emergencias/{id}/resolver` — Difusión general inmediata con protocolo Bedrock y resguardo de adultos mayores.
 
 ---
 

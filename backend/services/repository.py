@@ -1,8 +1,8 @@
 """Repositorio local de persistencia simulando Amazon DynamoDB.
 
 Abstrae la lectura y escritura atómica sobre `backend/data/comunidad_db.json`,
-incluye cálculo geoespacial Haversine, gestión de matches bilaterales
-(necesidad <-> aceptación) y difusión general de emergencias vecinales.
+incluyendo geolocalización Haversine, usuarios con roles duales, ofertas de
+alimentos, matches bilaterales, emergencias generales y calificaciones.
 """
 
 from __future__ import annotations
@@ -80,12 +80,19 @@ class ComunidadRepository:
         acciones = data.get("acciones_coordinadas", [])
         matches = data.get("matches", [])
         emergencias = data.get("emergencias_activas", [])
+        usuarios = data.get("usuarios", [])
+        ofertas_alimentos = data.get("ofertas_alimentos", [])
+        calificaciones = data.get("calificaciones", [])
+        notificaciones = data.get("notificaciones", [])
 
         solicitudes_abiertas = [s for s in solicitudes if s.get("estado") == "abierta"]
         voluntarios_disponibles = [v for v in voluntarios if v.get("disponible", True)]
         matches_pendientes = [m for m in matches if m.get("estado") == "pendiente_aceptacion"]
         matches_aceptados = [m for m in matches if m.get("estado") == "aceptado"]
         emergencias_activas = [e for e in emergencias if e.get("estado") == "activa"]
+        alimentos_disponibles = [
+            a for a in ofertas_alimentos if int(a.get("raciones_disponibles", 0)) > 0
+        ]
 
         return {
             "barrio": data.get("barrio", {}),
@@ -96,6 +103,10 @@ class ComunidadRepository:
             "acciones_coordinadas": acciones,
             "matches": matches,
             "emergencias_activas": emergencias,
+            "usuarios": usuarios,
+            "ofertas_alimentos": ofertas_alimentos,
+            "calificaciones": calificaciones,
+            "notificaciones": notificaciones,
             "resumen": {
                 "total_voluntarios": len(voluntarios),
                 "voluntarios_disponibles": len(voluntarios_disponibles),
@@ -106,6 +117,8 @@ class ComunidadRepository:
                 "matches_pendientes": len(matches_pendientes),
                 "matches_aceptados": len(matches_aceptados),
                 "emergencias_activas": len(emergencias_activas),
+                "total_usuarios": len(usuarios),
+                "alimentos_disponibles": len(alimentos_disponibles),
             },
         }
 
@@ -149,7 +162,6 @@ class ComunidadRepository:
             estado["solicitudes_activas"], lat, lng, radio_metros
         )
 
-        # Excepción: las emergencias activas se difunden a todo el barrio sin filtrar por radio
         emergencias_generales: list[dict[str, Any]] = []
         for emg in estado["emergencias_activas"]:
             if emg.get("estado") != "activa":
@@ -184,6 +196,236 @@ class ComunidadRepository:
             },
         }
 
+    # --- Usuarios y Roles Duales ---
+
+    def listar_usuarios(self) -> list[dict[str, Any]]:
+        """Retorna todos los usuarios registrados con perfil dual."""
+        with self._lock:
+            return self._read_db().get("usuarios", [])
+
+    def obtener_usuario(self, usuario_id: str) -> dict[str, Any] | None:
+        """Obtiene un usuario por ID."""
+        with self._lock:
+            usuarios = self._read_db().get("usuarios", [])
+        return next((u for u in usuarios if u.get("id") == usuario_id), None)
+
+    def guardar_usuario(self, datos: dict[str, Any]) -> dict[str, Any]:
+        """Crea o actualiza un perfil de usuario vecinal con necesidades y capacidades."""
+        with self._lock:
+            data = self._read_db()
+            usuarios = data.setdefault("usuarios", [])
+            centro = (data.get("barrio") or {}).get("centro") or DEFAULT_CENTRO
+
+            user_id = datos.get("id")
+            email = (datos.get("email") or "").strip().lower()
+            existente = None
+            if user_id:
+                existente = next((u for u in usuarios if u.get("id") == user_id), None)
+            elif email:
+                existente = next(
+                    (u for u in usuarios if (u.get("email") or "").strip().lower() == email),
+                    None,
+                )
+
+            lat = float(datos["lat"]) if datos.get("lat") is not None else float(centro["lat"])
+            lng = float(datos["lng"]) if datos.get("lng") is not None else float(centro["lng"])
+
+            if existente is not None:
+                existente["nombre"] = datos.get("nombre", existente["nombre"]).strip()
+                existente["email"] = email or existente.get("email", "")
+                existente["descripcion"] = datos.get("descripcion", existente.get("descripcion", "")).strip()
+                existente["direccion_ref"] = datos.get("direccion_ref", existente.get("direccion_ref", ""))
+                existente["lat"] = lat
+                existente["lng"] = lng
+                existente["necesidades"] = list(datos.get("necesidades") or [])
+                existente["capacidades"] = list(datos.get("capacidades") or [])
+                usuario_res = existente
+            else:
+                usuario_res = {
+                    "id": f"usr-{uuid.uuid4().hex[:6]}",
+                    "nombre": datos.get("nombre", "Vecino/a").strip(),
+                    "email": email,
+                    "descripcion": (datos.get("descripcion") or "").strip(),
+                    "direccion_ref": datos.get("direccion_ref") or "Villa Esperanza Norte",
+                    "lat": lat,
+                    "lng": lng,
+                    "necesidades": list(datos.get("necesidades") or []),
+                    "capacidades": list(datos.get("capacidades") or []),
+                    "rating": 5.0,
+                    "total_calificaciones": 0,
+                    "ayudas_completadas": 0,
+                    "avatar_color": "#0284c7",
+                }
+                usuarios.insert(0, usuario_res)
+
+            self._write_db(data)
+            return usuario_res
+
+    # --- Ofertas de Alimentos (estilo Uber Eats) ---
+
+    def listar_ofertas_alimentos(
+        self,
+        lat: float | None = None,
+        lng: float | None = None,
+        radio_metros: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Lista ofertas de alimentos enriquecidas con distancia Haversine, minutos caminando y rating."""
+        with self._lock:
+            data = self._read_db()
+
+        centro = (data.get("barrio") or {}).get("centro") or DEFAULT_CENTRO
+        ref_lat = float(lat if lat is not None else centro["lat"])
+        ref_lng = float(lng if lng is not None else centro["lng"])
+        usuarios_idx = {u["id"]: u for u in data.get("usuarios", []) if "id" in u}
+
+        resultado: list[dict[str, Any]] = []
+        for oferta in data.get("ofertas_alimentos", []):
+            copia = dict(oferta)
+            o_lat = float(copia.get("lat", ref_lat))
+            o_lng = float(copia.get("lng", ref_lng))
+            dist = calcular_distancia_metros(ref_lat, ref_lng, o_lat, o_lng)
+            if radio_metros is not None and dist > radio_metros:
+                continue
+
+            ofertante = usuarios_idx.get(copia.get("ofertante_id"))
+            if ofertante is not None:
+                copia["ofertante_rating"] = ofertante.get("rating", copia.get("ofertante_rating", 5.0))
+            copia["distancia_metros"] = dist
+            copia["minutos_caminando"] = max(1, int(round(dist / 80.0)))
+            resultado.append(copia)
+
+        resultado.sort(key=lambda item: (item["raciones_disponibles"] <= 0, item["distancia_metros"]))
+        return resultado
+
+    def registrar_oferta_alimento(self, datos: dict[str, Any]) -> dict[str, Any]:
+        """Guarda una nueva oferta de alimentos georreferenciada con su imagen."""
+        with self._lock:
+            data = self._read_db()
+            centro = (data.get("barrio") or {}).get("centro") or DEFAULT_CENTRO
+            usuarios = data.get("usuarios", [])
+
+            ofertante_id = datos.get("ofertante_id")
+            ofertante = next((u for u in usuarios if u.get("id") == ofertante_id), None)
+            rating = float(ofertante.get("rating", 5.0)) if ofertante else 5.0
+
+            lat = float(datos["lat"]) if datos.get("lat") is not None else float(centro["lat"])
+            lng = float(datos["lng"]) if datos.get("lng") is not None else float(centro["lng"])
+            raciones = max(1, int(datos.get("cantidad_raciones", 1)))
+            modalidad = datos.get("modalidad", "gratis")
+            precio = 0 if modalidad == "gratis" else max(0, int(datos.get("precio_simbolico", 500)))
+
+            nueva = {
+                "id": f"alim-{uuid.uuid4().hex[:6]}",
+                "titulo": datos.get("titulo", "Alimento casero").strip(),
+                "descripcion": datos.get("descripcion", "").strip(),
+                "cantidad_raciones": raciones,
+                "raciones_disponibles": raciones,
+                "modalidad": modalidad,
+                "precio_simbolico": precio,
+                "estado_alimento": datos.get("estado_alimento", "lista_para_servir"),
+                "imagen_url": datos.get("imagen_url") or "/uploads/alimentos/almuerzo_casero.svg",
+                "ofertante_id": ofertante_id or "usr-anon",
+                "ofertante_nombre": datos.get("ofertante_nombre")
+                or (ofertante["nombre"] if ofertante else "Vecino ofertante"),
+                "ofertante_rating": rating,
+                "direccion_ref": datos.get("direccion_ref") or "Sector del barrio",
+                "lat": lat,
+                "lng": lng,
+                "estado": "disponible",
+                "creada_en": datetime.now().isoformat(timespec="seconds"),
+            }
+            data.setdefault("ofertas_alimentos", []).insert(0, nueva)
+            self._write_db(data)
+            return nueva
+
+    def solicitar_alimento(
+        self,
+        alimento_id: str,
+        solicitante_id: str | None = None,
+        solicitante_nombre: str = "Vecino/a del barrio",
+        lat: float | None = None,
+        lng: float | None = None,
+        direccion_ref: str = "Punto del solicitante",
+    ) -> dict[str, Any]:
+        """Reserva una ración de alimento y crea un match bilateral pendiente con el ofertante."""
+        with self._lock:
+            data = self._read_db()
+            ofertas = data.get("ofertas_alimentos", [])
+            oferta = next((o for o in ofertas if o.get("id") == alimento_id), None)
+            if oferta is None:
+                raise KeyError(f"Oferta de alimento '{alimento_id}' no encontrada.")
+            if int(oferta.get("raciones_disponibles", 0)) <= 0:
+                raise ValueError("Esta oferta ya no tiene raciones disponibles.")
+
+            oferta["raciones_disponibles"] = int(oferta["raciones_disponibles"]) - 1
+            if oferta["raciones_disponibles"] <= 0:
+                oferta["estado"] = "agotada"
+
+            centro = (data.get("barrio") or {}).get("centro") or DEFAULT_CENTRO
+            dest_lat = float(lat if lat is not None else centro["lat"])
+            dest_lng = float(lng if lng is not None else centro["lng"])
+            orig_lat = float(oferta.get("lat", centro["lat"]))
+            orig_lng = float(oferta.get("lng", centro["lng"]))
+            dist = calcular_distancia_metros(orig_lat, orig_lng, dest_lat, dest_lng)
+
+            ahora = datetime.now().isoformat(timespec="seconds")
+            nuevo_match = {
+                "id": f"match-{uuid.uuid4().hex[:6]}",
+                "accion_id": f"alim-req-{alimento_id}",
+                "alimento_id": alimento_id,
+                "solicitud_id": None,
+                "pilar": "Mesa Compartida",
+                "titulo": f"Entrega de alimento: {oferta['titulo']}",
+                "voluntario_id": oferta.get("ofertante_id"),
+                "voluntario_nombre": oferta.get("ofertante_nombre", "Vecino ofertante"),
+                "voluntario_telefono": "+56 9 8112 4400",
+                "solicitante_id": solicitante_id,
+                "destinatario": solicitante_nombre,
+                "direccion_ref": oferta.get("direccion_ref", direccion_ref),
+                "distancia_metros": dist,
+                "mensaje_propuesto": (
+                    f"Hola {oferta.get('ofertante_nombre')}, {solicitante_nombre} solicitó 1 porción de "
+                    f"«{oferta['titulo']}» (a {dist} m). ¿Confirmas entrega o retiro?"
+                ),
+                "lat_origen": orig_lat,
+                "lng_origen": orig_lng,
+                "lat_destino": dest_lat,
+                "lng_destino": dest_lng,
+                "voluntarios_rechazados": [],
+                "estado": "pendiente_aceptacion",
+                "motivo_rechazo": None,
+                "creado_en": ahora,
+                "respondido_en": None,
+            }
+            data.setdefault("matches", []).insert(0, nuevo_match)
+            self._write_db(data)
+            return {"oferta": oferta, "match": nuevo_match}
+
+    # --- Notificaciones ---
+
+    def registrar_notificaciones(self, notificaciones: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Persiste notificaciones inteligentes generadas para usuarios cercanos."""
+        if not notificaciones:
+            return []
+        with self._lock:
+            data = self._read_db()
+            lista = data.setdefault("notificaciones", [])
+            for notif in reversed(notificaciones):
+                lista.insert(0, notif)
+            data["notificaciones"] = lista[:50]
+            self._write_db(data)
+        return notificaciones
+
+    def listar_notificaciones(self, usuario_id: str | None = None) -> list[dict[str, Any]]:
+        """Retorna las notificaciones, opcionalmente filtradas por usuario."""
+        with self._lock:
+            notifs = self._read_db().get("notificaciones", [])
+        if usuario_id:
+            return [n for n in notifs if n.get("usuario_id") == usuario_id]
+        return notifs
+
+    # --- Voluntarios, Adultos Mayores y Comercios ---
+
     def listar_voluntarios(self, solo_disponibles: bool = False) -> list[dict[str, Any]]:
         """Lista los voluntarios de la red vecinal."""
         with self._lock:
@@ -202,8 +444,10 @@ class ComunidadRepository:
         with self._lock:
             return self._read_db().get("comercios", [])
 
+    # --- Matches Bilaterales y Calificaciones Bidireccionales ---
+
     def listar_matches(self) -> list[dict[str, Any]]:
-        """Lista los matches propuestos, pendientes, aceptados y rechazados."""
+        """Lista los matches propuestos, pendientes, aceptados, finalizados y rechazados."""
         with self._lock:
             return self._read_db().get("matches", [])
 
@@ -229,6 +473,7 @@ class ComunidadRepository:
                 "voluntario_id": datos_match.get("voluntario_id"),
                 "voluntario_nombre": datos_match.get("voluntario_nombre", "Voluntario asignado"),
                 "voluntario_telefono": datos_match.get("voluntario_telefono", ""),
+                "solicitante_id": datos_match.get("solicitante_id"),
                 "destinatario": datos_match.get("destinatario", "Vecino/a del barrio"),
                 "direccion_ref": datos_match.get("direccion_ref", "Barrio"),
                 "distancia_metros": int(datos_match.get("distancia_metros", 0)),
@@ -314,7 +559,6 @@ class ComunidadRepository:
                 self._write_db(data)
                 return {"match": match_obj, "match_reasignado": None}
 
-            # Rechazo de la contraparte
             match_obj["estado"] = "rechazado"
             match_obj["respondido_en"] = ahora
             match_obj["motivo_rechazo"] = motivo or "Voluntario no disponible en este horario"
@@ -338,6 +582,7 @@ class ComunidadRepository:
                     "voluntario_id": cand_vol["id"],
                     "voluntario_nombre": cand_vol["nombre"],
                     "voluntario_telefono": cand_vol.get("telefono", ""),
+                    "solicitante_id": match_obj.get("solicitante_id"),
                     "destinatario": match_obj.get("destinatario"),
                     "direccion_ref": match_obj.get("direccion_ref"),
                     "distancia_metros": cand_dist,
@@ -365,6 +610,111 @@ class ComunidadRepository:
 
             self._write_db(data)
             return {"match": match_obj, "match_reasignado": match_reasignado}
+
+    def finalizar_match(self, match_id: str) -> dict[str, Any]:
+        """Marca un match confirmado como finalizado, habilitando calificación bidireccional."""
+        with self._lock:
+            data = self._read_db()
+            match_obj = next((m for m in data.get("matches", []) if m.get("id") == match_id), None)
+            if match_obj is None:
+                raise KeyError(f"Match '{match_id}' no encontrado.")
+            match_obj["estado"] = "finalizado"
+            match_obj["finalizado_en"] = datetime.now().isoformat(timespec="seconds")
+            self._write_db(data)
+            return match_obj
+
+    def registrar_calificacion(self, datos: dict[str, Any]) -> dict[str, Any]:
+        """Registra calificación bidireccional (1-5 estrellas) y recalcula promedio del vecino."""
+        estrellas = int(datos["estrellas"])
+        if estrellas < 1 or estrellas > 5:
+            raise ValueError("Las estrellas deben estar entre 1 y 5.")
+
+        with self._lock:
+            data = self._read_db()
+            calificaciones = data.setdefault("calificaciones", [])
+            match_id = datos.get("match_id")
+            rol_evaluador = datos.get("rol_evaluador", "receptor")
+
+            if match_id:
+                duplicado = next(
+                    (
+                        c
+                        for c in calificaciones
+                        if c.get("match_id") == match_id and c.get("rol_evaluador") == rol_evaluador
+                    ),
+                    None,
+                )
+                if duplicado is not None:
+                    raise ValueError(
+                        f"Ya existe una calificación del rol '{rol_evaluador}' para este match."
+                    )
+
+            evaluado_id = datos.get("evaluado_id")
+            evaluado_nombre = (datos.get("evaluado_nombre") or "").strip()
+
+            nueva_cal = {
+                "id": f"cal-{uuid.uuid4().hex[:6]}",
+                "match_id": match_id,
+                "rol_evaluador": rol_evaluador,
+                "evaluador_nombre": datos.get("evaluador_nombre", "Vecino/a"),
+                "evaluado_id": evaluado_id,
+                "evaluado_nombre": evaluado_nombre,
+                "estrellas": estrellas,
+                "comentario": (datos.get("comentario") or "").strip(),
+                "creada_en": datetime.now().isoformat(timespec="seconds"),
+            }
+            calificaciones.insert(0, nueva_cal)
+
+            # Actualizar promedio del usuario evaluado (por ID o por nombre)
+            usuarios = data.get("usuarios", [])
+            usuario_obj = next(
+                (
+                    u
+                    for u in usuarios
+                    if (evaluado_id and u.get("id") == evaluado_id)
+                    or (evaluado_nombre and u.get("nombre", "").lower() == evaluado_nombre.lower())
+                ),
+                None,
+            )
+
+            nuevo_promedio = float(estrellas)
+            if usuario_obj is not None:
+                prev_total = int(usuario_obj.get("total_calificaciones", 0))
+                prev_avg = float(usuario_obj.get("rating", 5.0))
+                nuevo_total = prev_total + 1
+                nuevo_promedio = round((prev_avg * prev_total + estrellas) / nuevo_total, 2)
+                usuario_obj["rating"] = nuevo_promedio
+                usuario_obj["total_calificaciones"] = nuevo_total
+                usuario_obj["ayudas_completadas"] = int(usuario_obj.get("ayudas_completadas", 0)) + 1
+
+            # Sincronizar calificación si existe en la lista de voluntarios
+            for vol in data.get("voluntarios", []):
+                if (evaluado_id and vol.get("id") == evaluado_id) or (
+                    evaluado_nombre and vol.get("nombre", "").lower() == evaluado_nombre.lower()
+                ):
+                    vol["calificacion"] = nuevo_promedio
+                    break
+
+            # Marcar en el match qué rol ya calificó
+            if match_id:
+                match_obj = next((m for m in data.get("matches", []) if m.get("id") == match_id), None)
+                if match_obj is not None:
+                    calificados = list(match_obj.get("roles_calificados") or [])
+                    if rol_evaluador not in calificados:
+                        calificados.append(rol_evaluador)
+                    match_obj["roles_calificados"] = calificados
+                    if match_obj.get("estado") in ("aceptado", "pendiente_aceptacion"):
+                        match_obj["estado"] = "finalizado"
+                        match_obj["finalizado_en"] = nueva_cal["creada_en"]
+
+            self._write_db(data)
+            return {
+                "calificacion": nueva_cal,
+                "usuario_actualizado": usuario_obj,
+                "nuevo_promedio": nuevo_promedio,
+            }
+
+    # --- Emergencias y Solicitudes ---
 
     def listar_emergencias(self, solo_activas: bool = True) -> list[dict[str, Any]]:
         """Lista las emergencias de difusión general."""
@@ -394,6 +744,8 @@ class ComunidadRepository:
                 "lng": float(lng if lng is not None else centro["lng"]),
                 "difusion": "general",
                 "requiere_aceptacion": False,
+                "protocolo": datos_emergencia.get("protocolo"),
+                "adultos_mayores_en_zona": datos_emergencia.get("adultos_mayores_en_zona", []),
                 "estado": "activa",
                 "creada_en": datetime.now().isoformat(timespec="seconds"),
             }

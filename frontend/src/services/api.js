@@ -1,12 +1,14 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 async function request(path, options = {}) {
+  const isFormData = options.body instanceof FormData
+  const headers = isFormData
+    ? { ...(options.headers || {}) }
+    : { 'Content-Type': 'application/json', ...(options.headers || {}) }
+
   const response = await fetch(`${API_BASE}${path}`, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
     ...options,
+    headers,
   })
 
   if (!response.ok) {
@@ -15,7 +17,7 @@ async function request(path, options = {}) {
       const data = await response.json()
       if (data?.detail) detail = data.detail
     } catch {
-      // mantiene el mensaje por defecto
+      // mantiene mensaje por defecto
     }
     throw new Error(detail)
   }
@@ -25,6 +27,36 @@ async function request(path, options = {}) {
 
 export function getEstadoComunidad() {
   return request('/api/estado-comunidad')
+}
+
+export function guardarUsuario(payload) {
+  return request('/api/usuarios', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function getAlimentos({ lat = null, lng = null, radio_metros = null } = {}) {
+  const params = new URLSearchParams()
+  if (lat != null) params.set('lat', String(lat))
+  if (lng != null) params.set('lng', String(lng))
+  if (radio_metros != null) params.set('radio_metros', String(radio_metros))
+  const qs = params.toString()
+  return request(`/api/alimentos${qs ? `?${qs}` : ''}`)
+}
+
+export function publicarAlimento(formData) {
+  return request('/api/alimentos', {
+    method: 'POST',
+    body: formData,
+  })
+}
+
+export function solicitarAlimento(alimentoId, payload) {
+  return request(`/api/alimentos/${alimentoId}/solicitar`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
 }
 
 export function simularCopiloto(payload) {
@@ -74,6 +106,19 @@ export function proponerMatch(payload) {
 
 export function responderMatch(matchId, payload) {
   return request(`/api/matches/${matchId}/responder`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function finalizarMatch(matchId) {
+  return request(`/api/matches/${matchId}/finalizar`, {
+    method: 'POST',
+  })
+}
+
+export function crearCalificacion(payload) {
+  return request('/api/calificaciones', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
