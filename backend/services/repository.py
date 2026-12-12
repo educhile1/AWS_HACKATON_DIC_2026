@@ -1,12 +1,13 @@
 """Repositorio local de persistencia simulando Amazon DynamoDB.
 
 Abstrae la lectura y escritura atómica sobre `backend/data/comunidad_db.json`
-para facilitar la futura migración a `boto3.resource("dynamodb")`.
+e incluye cálculo geoespacial por fórmula de Haversine para filtrado por radio.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import threading
 import uuid
 from datetime import datetime
@@ -15,6 +16,28 @@ from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = BACKEND_DIR / "data" / "comunidad_db.json"
+DEFAULT_CENTRO = {"lat": -33.4465, "lng": -70.6258}
+EARTH_RADIUS_METERS = 6_371_000.0
+
+
+def calcular_distancia_metros(
+    lat1: float,
+    lng1: float,
+    lat2: float,
+    lng2: float,
+) -> int:
+    """Calcula la distancia geodésica en metros usando la fórmula de Haversine."""
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    d_phi = math.radians(lat2 - lat1)
+    d_lambda = math.radians(lng2 - lng1)
+
+    a = (
+        math.sin(d_phi / 2.0) ** 2
+        + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2.0) ** 2
+    )
+    c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
+    return int(round(EARTH_RADIUS_METERS * c))
 
 
 class ComunidadRepository:
@@ -33,6 +56,16 @@ class ComunidadRepository:
         with tmp_path.open("w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=2)
         tmp_path.replace(self.db_path)
+
+    def obtener_centro_barrio(self) -> dict[str, float]:
+        """Retorna las coordenadas centrales configuradas para el barrio."""
+        with self._lock:
+            barrio = self._read_db().get("barrio", {})
+        centro = barrio.get("centro") or DEFAULT_CENTRO
+        return {
+            "lat": float(centro.get("lat", DEFAULT_CENTRO["lat"])),
+            "lng": float(centro.get("lng", DEFAULT_CENTRO["lng"])),
+        }
 
     def obtener_estado_completo(self) -> dict[str, Any]:
         """Retorna el estado completo de la comunidad más métricas de resumen."""
@@ -65,6 +98,66 @@ class ComunidadRepository:
             },
         }
 
+    def _filtrar_lista_geo(
+        self,
+        items: list[dict[str, Any]],
+        lat: float,
+        lng: float,
+        radio_metros: int,
+    ) -> list[dict[str, Any]]:
+        """Filtra y ordena copias superficiales de entidades dentro del radio."""
+        resultado: list[dict[str, Any]] = []
+        for item in items:
+            item_lat = item.get("lat")
+            item_lng = item.get("lng")
+            if item_lat is None or item_lng is None:
+                continue
+            dist = calcular_distancia_metros(lat, lng, float(item_lat), float(item_lng))
+            if dist <= radio_metros:
+                copia = dict(item)
+                copia["distancia_metros"] = dist
+                resultado.append(copia)
+        resultado.sort(key=lambda elem: elem["distancia_metros"])
+        return resultado
+
+    def filtrar_entidades_por_radio(
+        self,
+        lat: float,
+        lng: float,
+        radio_metros: int = 500,
+    ) -> dict[str, Any]:
+        """Retorna voluntarios, adultos mayores, comercios y solicitudes dentro de `radio_metros`."""
+        estado = self.obtener_estado_completo()
+
+        voluntarios = self._filtrar_lista_geo(estado["voluntarios"], lat, lng, radio_metros)
+        adultos_mayores = self._filtrar_lista_geo(
+            estado["adultos_mayores"], lat, lng, radio_metros
+        )
+        comercios = self._filtrar_lista_geo(estado["comercios"], lat, lng, radio_metros)
+        solicitudes = self._filtrar_lista_geo(
+            estado["solicitudes_activas"], lat, lng, radio_metros
+        )
+
+        return {
+            "barrio": estado["barrio"],
+            "voluntarios": voluntarios,
+            "adultos_mayores": adultos_mayores,
+            "comercios": comercios,
+            "solicitudes_activas": solicitudes,
+            "acciones_coordinadas": estado["acciones_coordinadas"],
+            "filtro_geo": {
+                "lat": round(lat, 6),
+                "lng": round(lng, 6),
+                "radio_metros": int(radio_metros),
+                "totales_en_radio": {
+                    "voluntarios": len(voluntarios),
+                    "adultos_mayores": len(adultos_mayores),
+                    "comercios": len(comercios),
+                    "solicitudes_activas": len(solicitudes),
+                },
+            },
+        }
+
     def listar_voluntarios(self, solo_disponibles: bool = False) -> list[dict[str, Any]]:
         """Lista los voluntarios de la red vecinal."""
         with self._lock:
@@ -84,9 +177,13 @@ class ComunidadRepository:
             return self._read_db().get("comercios", [])
 
     def registrar_solicitud(self, datos_solicitud: dict[str, Any]) -> dict[str, Any]:
-        """Registra una nueva solicitud o aporte vecinal en el estado comunitario."""
+        """Registra una nueva solicitud o aporte vecinal geolocalizado."""
         with self._lock:
             data = self._read_db()
+            centro = (data.get("barrio") or {}).get("centro") or DEFAULT_CENTRO
+            lat = datos_solicitud.get("lat")
+            lng = datos_solicitud.get("lng")
+
             nueva = {
                 "id": f"sol-{uuid.uuid4().hex[:6]}",
                 "pilar": datos_solicitud.get("pilar", "Manos del Barrio"),
@@ -94,6 +191,9 @@ class ComunidadRepository:
                 "descripcion": datos_solicitud.get("descripcion", "").strip(),
                 "urgencia": datos_solicitud.get("urgencia", "media"),
                 "estado": "abierta",
+                "direccion_ref": datos_solicitud.get("direccion_ref") or "Punto marcado en el mapa",
+                "lat": float(lat if lat is not None else centro["lat"]),
+                "lng": float(lng if lng is not None else centro["lng"]),
                 "creada_en": datetime.now().isoformat(timespec="seconds"),
             }
             data.setdefault("solicitudes_activas", []).insert(0, nueva)
@@ -122,7 +222,6 @@ class ComunidadRepository:
 
             data.setdefault("acciones_coordinadas", []).insert(0, accion)
 
-            # Si corresponde a una solicitud abierta, la marcamos como coordinada
             solicitud_id = datos_accion.get("solicitud_id")
             pilar_accion = datos_accion.get("pilar")
             solicitud_actualizada = False
@@ -141,7 +240,6 @@ class ComunidadRepository:
                         sol["coordinada_en"] = ahora
                         break
 
-            # Incrementar contador de acciones completadas del voluntario
             voluntario_id = datos_accion.get("voluntario_id")
             if voluntario_id:
                 for vol in data.get("voluntarios", []):

@@ -145,11 +145,24 @@ El script entrena el modelo ML si aún no existe, levanta FastAPI en `http://loc
 
 ## Guía Rápida para la Demo de Hackatón
 
-1. **Escenario 1 — "Tarde lluviosa y fría"**: Muestra cómo SageMaker eleva `prob_asistencia_mayor` y `prob_demanda_oficios`, y Bedrock genera tarjetas para acompañar a un adulto mayor y revisar filtraciones preventivas.
-2. **Escenario 2 — "19:30 hrs - Cierre de comercios"**: Dispara `Mesa Compartida`, asignando a Roberto Méndez (con furgón a 150 m) para rescatar excedentes de panadería y verdulería antes del cierre.
-3. **Escenario 3 — "Fin de semana escolar y hogar"**: Activa `Manos del Barrio` con tutorías escolares (Sofía Herrera) y reparación/préstamo de herramientas (Matías Fuentes).
-4. **Texto Libre Multi-Pilar**: Ingresa `"Mi abuela necesita ayuda con una llave que gotea y no puede ir a la farmacia"` para demostrar la clasificación simultánea en **Cuidado Mayor + Manos del Barrio**.
-5. **Contraste Técnico vs. Humano + Accesibilidad**: Compara la tarjeta oscura **"Salida Cruda — Amazon SageMaker"** con el **"Copiloto Comunitario — Amazon Bedrock"**, activa el toggle **Modo Lectura Fácil (Letra Grande)** y presiona **"Activar Coordinación"**.
+1. **Mapa Comunitario + Radio Real (Haversine + OpenStreetMap)**:
+   - Cambia el radio entre **300 m**, **500 m** y **1000 m** para ver cómo el círculo filtra en tiempo real a voluntarios (azul), adultos mayores (rojo), comercios (verde) y requerimientos activos (naranja).
+   - Haz clic en cualquier punto del mapa o elige una dirección para crear un nuevo requerimiento (`POST /api/requerimientos`) y observar la línea punteada que conecta al voluntario más cercano con la distancia exacta en metros.
+2. **Escenario 1 — "Tarde lluviosa y fría"**: Muestra cómo SageMaker eleva `prob_asistencia_mayor` y `prob_demanda_oficios`, y Bedrock genera tarjetas para acompañar a un adulto mayor y revisar filtraciones preventivas.
+3. **Escenario 2 — "19:30 hrs - Cierre de comercios"**: Dispara `Mesa Compartida`, asignando al voluntario con furgón más cercano para rescatar excedentes de panadería y verdulería antes del cierre.
+4. **Escenario 3 — "Fin de semana escolar y hogar"**: Activa `Manos del Barrio` con tutorías escolares y reparación/préstamo de herramientas.
+5. **Texto Libre Multi-Pilar**: Ingresa `"Mi abuela necesita ayuda con una llave que gotea y no puede ir a la farmacia"` para demostrar la clasificación simultánea en **Cuidado Mayor + Manos del Barrio** dentro del radio activo.
+6. **Contraste Técnico vs. Humano + Accesibilidad**: Compara la tarjeta oscura **"Salida Cruda — Amazon SageMaker"** con el **"Copiloto Comunitario — Amazon Bedrock"**, activa el toggle **Modo Lectura Fácil (Letra Grande)** y presiona **"Activar Coordinación"**.
+
+---
+
+## Endpoints de la API (`backend/main.py`)
+
+- `GET /api/estado-comunidad` — Estado completo de voluntarios, adultos mayores, comercios y solicitudes geolocalizadas.
+- `POST /api/simular-copiloto` — Ejecuta SageMaker → filtrado Haversine (`lat`, `lng`, `radio_metros`) → Bedrock.
+- `POST /api/pedido-libre` — Clasifica texto informal en pilares dentro del `radio_metros` y genera plan de acción.
+- `POST /api/requerimientos` — Crea un requerimiento geolocalizado desde el mapa y dispara emparejamiento por cercanía.
+- `POST /api/coordinar-accion` — Persiste la coordinación ejecutada en `comunidad_db.json`.
 
 ---
 

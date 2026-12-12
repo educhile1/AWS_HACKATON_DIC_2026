@@ -150,17 +150,30 @@ export default function BedrockCopilot({
                     <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
                     Voluntario emparejado
                   </div>
-                  <p className="mt-1 font-bold text-slate-900">
-                    {vol.nombre}{' '}
-                    <span className="ml-1 rounded-md bg-emerald-100 px-1.5 py-0.5 text-xs font-bold text-emerald-800">
-                      a {vol.distancia_metros} m
-                    </span>
-                  </p>
-                  <p className="text-xs text-slate-600">{vol.rol}</p>
-                  {vol.recursos?.length > 0 && (
-                    <p className="mt-1 text-xs text-slate-500">
-                      Recursos: {vol.recursos.slice(0, 3).join(', ')}
-                    </p>
+                  {accion.voluntario_asignado ? (
+                    <>
+                      <p className="mt-1 font-bold text-slate-900">
+                        {vol.nombre}{' '}
+                        <span className="ml-1 rounded-md bg-emerald-100 px-1.5 py-0.5 text-xs font-bold text-emerald-800">
+                          a {vol.distancia_metros} m
+                        </span>
+                      </p>
+                      <p className="text-xs text-slate-600">{vol.rol}</p>
+                      {vol.recursos?.length > 0 && (
+                        <p className="mt-1 text-xs text-slate-500">
+                          Recursos: {vol.recursos.slice(0, 3).join(', ')}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <p className="mt-1 font-bold text-amber-800">
+                        Sin voluntarios dentro del radio
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        Amplía el radio a 500 m o 1000 m en el mapa.
+                      </p>
+                    </>
                   )}
                 </div>
 
@@ -217,20 +230,22 @@ export default function BedrockCopilot({
 
                 <button
                   type="button"
-                  disabled={isCoordinated || isCoordinating}
+                  disabled={!accion.voluntario_asignado || isCoordinated || isCoordinating}
                   onClick={() => onCoordinar(accion)}
                   className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-all ${
                     isCoordinated
                       ? 'cursor-default border border-emerald-300 bg-emerald-100 text-emerald-900'
-                      : 'bg-slate-900 text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60'
+                      : 'bg-slate-900 text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50'
                   }`}
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  {isCoordinated
-                    ? 'Coordinación Activada'
-                    : isCoordinating
-                      ? 'Activando...'
-                      : 'Activar Coordinación'}
+                  {!accion.voluntario_asignado
+                    ? 'Amplía el radio para coordinar'
+                    : isCoordinated
+                      ? 'Coordinación Activada'
+                      : isCoordinating
+                        ? 'Activando...'
+                        : 'Activar Coordinación'}
                 </button>
               </div>
             </article>

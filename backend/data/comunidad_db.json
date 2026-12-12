@@ -2,7 +2,11 @@
   "barrio": {
     "nombre": "Villa Esperanza Norte",
     "comuna": "Providencia / Barrio Italia Sur",
-    "ciudad": "Santiago"
+    "ciudad": "Santiago",
+    "centro": {
+      "lat": -33.4465,
+      "lng": -70.6258
+    }
   },
   "voluntarios": [
     {
@@ -19,7 +23,9 @@
       ],
       "disponibilidad": "Tardes y emergencias vecinales",
       "disponible": true,
-      "distancia_metros": 180,
+      "distancia_metros": 167,
+      "lat": -33.4452,
+      "lng": -70.6249,
       "recursos": [
         "botiquin",
         "tensiometro",
@@ -43,7 +49,9 @@
       ],
       "disponibilidad": "Tardes después de las 17:00 y fines de semana",
       "disponible": true,
-      "distancia_metros": 240,
+      "distancia_metros": 249,
+      "lat": -33.4483,
+      "lng": -70.6242,
       "recursos": [
         "caja_herramientas_completa",
         "llave_inglesa",
@@ -69,7 +77,9 @@
       ],
       "disponibilidad": "Sábados, domingos y tardes de semana",
       "disponible": true,
-      "distancia_metros": 310,
+      "distancia_metros": 349,
+      "lat": -33.4437,
+      "lng": -70.6275,
       "recursos": [
         "notebook",
         "guias_escolares",
@@ -93,7 +103,9 @@
       ],
       "disponibilidad": "19:00 a 21:30 hrs todos los días",
       "disponible": true,
-      "distancia_metros": 150,
+      "distancia_metros": 144,
+      "lat": -33.4472,
+      "lng": -70.6271,
       "recursos": [
         "vehiculo_furgon",
         "cajas_termicas",
@@ -117,7 +129,9 @@
       ],
       "disponibilidad": "Mañanas y horario de cierre comercial",
       "disponible": true,
-      "distancia_metros": 220,
+      "distancia_metros": 236,
+      "lat": -33.4450,
+      "lng": -70.6276,
       "recursos": [
         "bolsas_reutilizables",
         "olla_comunitaria",
@@ -141,7 +155,9 @@
       ],
       "disponibilidad": "Fines de semana y tardes",
       "disponible": true,
-      "distancia_metros": 410,
+      "distancia_metros": 682,
+      "lat": -33.4518,
+      "lng": -70.6221,
       "recursos": [
         "taladro_percutor",
         "sierra_manual",
@@ -164,6 +180,8 @@
       "ultimo_contacto": "2026-12-08",
       "dias_sin_contacto": 4,
       "direccion_ref": "Pasaje Los Aromos #42",
+      "lat": -33.4458,
+      "lng": -70.6244,
       "preferencia_contacto": "WhatsApp con letra grande o llamada breve",
       "necesidad_habitual": "Control de presión semanal y retiro de recetas en farmacia"
     },
@@ -176,6 +194,8 @@
       "ultimo_contacto": "2026-12-09",
       "dias_sin_contacto": 3,
       "direccion_ref": "Calle Las Acacias #118",
+      "lat": -33.4486,
+      "lng": -70.6263,
       "preferencia_contacto": "Llamada telefónica o mensaje de voz",
       "necesidad_habitual": "Compras de almacén y revisión de grifería de cocina"
     },
@@ -188,6 +208,8 @@
       "ultimo_contacto": "2026-12-07",
       "dias_sin_contacto": 5,
       "direccion_ref": "Pasaje El Roble #15",
+      "lat": -33.4446,
+      "lng": -70.6268,
       "preferencia_contacto": "Mensaje claro de WhatsApp para su hija y visita acompañada",
       "necesidad_habitual": "Acompañamiento, abrigo y compra de medicamentos"
     },
@@ -200,6 +222,8 @@
       "ultimo_contacto": "2026-12-11",
       "dias_sin_contacto": 1,
       "direccion_ref": "Avenida Central #205",
+      "lat": -33.4430,
+      "lng": -70.6231,
       "preferencia_contacto": "Audio de WhatsApp o texto grande",
       "necesidad_habitual": "Lectura de boletas, apoyo digital y pan fresco"
     }
@@ -211,7 +235,9 @@
       "rubro": "Panadería artesanal",
       "encargado": "Don Ernesto Tapia",
       "horario_cierre": "20:00",
-      "distancia_metros": 190,
+      "distancia_metros": 138,
+      "lat": -33.4476,
+      "lng": -70.6251,
       "excedente_habitual": "14 kg de marraquetas, hallullas y queques del día",
       "direccion_ref": "Avenida Central #150",
       "destino_sugerido": "Comedor Solidario Villa Esperanza (6 familias)",
@@ -223,7 +249,9 @@
       "rubro": "Frutas y verduras",
       "encargado": "Doña Carmen Silva",
       "horario_cierre": "19:45",
-      "distancia_metros": 260,
+      "distancia_metros": 264,
+      "lat": -33.4449,
+      "lng": -70.6237,
       "excedente_habitual": "3 cajones de tomates, zapallos, manzanas y hojas verdes maduras",
       "direccion_ref": "Calle Las Acacias #95",
       "destino_sugerido": "Olla Comunitaria Pasaje El Roble y hogares con adultos mayores",
@@ -235,7 +263,9 @@
       "rubro": "Abarrotes y lácteos",
       "encargado": "José 'Pepe' Navarro",
       "horario_cierre": "21:00",
-      "distancia_metros": 140,
+      "distancia_metros": 438,
+      "lat": -33.4494,
+      "lng": -70.6290,
       "excedente_habitual": "Yogures, leche y packs de abarrotes próximos a fecha de consumo preferente",
       "direccion_ref": "Pasaje Los Aromos #10",
       "destino_sugerido": "Familias con niños en etapa escolar y adultos mayores del sector",
@@ -250,6 +280,9 @@
       "descripcion": "Necesita retiro de medicamentos para la artritis en la farmacia y revisión rápida si llueve.",
       "urgencia": "alta",
       "estado": "abierta",
+      "direccion_ref": "Pasaje El Roble #15",
+      "lat": -33.4446,
+      "lng": -70.6268,
       "creada_en": "2026-12-12T10:30:00"
     },
     {
@@ -259,6 +292,9 @@
       "descripcion": "Requiere transporte vecinal antes de las 20:00 para rescatar pan y verduras de cierre.",
       "urgencia": "media",
       "estado": "abierta",
+      "direccion_ref": "Avenida Italia #1320",
+      "lat": -33.4479,
+      "lng": -70.6248,
       "creada_en": "2026-12-12T12:15:00"
     },
     {
@@ -268,6 +304,9 @@
       "descripcion": "Llave del lavaplatos con fuga leve y apoyo en matemáticas de 7° básico para el fin de semana.",
       "urgencia": "media",
       "estado": "abierta",
+      "direccion_ref": "Pasaje Los Aromos #74",
+      "lat": -33.4454,
+      "lng": -70.6285,
       "creada_en": "2026-12-12T13:40:00"
     }
   ],

@@ -27,21 +27,41 @@ export function getEstadoComunidad() {
   return request('/api/estado-comunidad')
 }
 
-export function simularCopiloto(contexto) {
+export function simularCopiloto(payload) {
   return request('/api/simular-copiloto', {
     method: 'POST',
-    body: JSON.stringify(contexto),
+    body: JSON.stringify(payload),
   })
 }
 
-export function enviarPedidoLibre(texto, solicitante = 'Vecino/a en demo') {
+export function enviarPedidoLibre(
+  texto,
+  {
+    solicitante = 'Vecino/a en demo',
+    lat = null,
+    lng = null,
+    direccion_ref = null,
+    radio_metros = 500,
+  } = {}
+) {
   return request('/api/pedido-libre', {
     method: 'POST',
     body: JSON.stringify({
       texto,
       solicitante,
       registrar_en_bd: true,
+      lat,
+      lng,
+      direccion_ref,
+      radio_metros,
     }),
+  })
+}
+
+export function crearRequerimiento(payload) {
+  return request('/api/requerimientos', {
+    method: 'POST',
+    body: JSON.stringify(payload),
   })
 }
 

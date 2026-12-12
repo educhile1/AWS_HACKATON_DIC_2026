@@ -4,20 +4,30 @@ import BedrockCopilot from './components/BedrockCopilot'
 import CommunityDirectory from './components/CommunityDirectory'
 import ContextControls from './components/ContextControls'
 import Header from './components/Header'
+import MapaComunitario from './components/MapaComunitario'
 import SageMakerCard from './components/SageMakerCard'
 import ScenarioBar from './components/ScenarioBar'
 import { ESCENARIOS_DEMO } from './data/escenarios'
 import {
   coordinarAccion,
+  crearRequerimiento,
   enviarPedidoLibre,
   getEstadoComunidad,
   simularCopiloto,
 } from './services/api'
 
+const CENTRO_INICIAL = {
+  lat: -33.4465,
+  lng: -70.6258,
+  direccion: 'Centro Villa Esperanza Norte',
+}
+
 export default function App() {
   const [easyRead, setEasyRead] = useState(false)
   const [activeScenarioId, setActiveScenarioId] = useState(ESCENARIOS_DEMO[0].id)
   const [contexto, setContexto] = useState(ESCENARIOS_DEMO[0].contexto)
+  const [radioMetros, setRadioMetros] = useState(500)
+  const [puntoBusqueda, setPuntoBusqueda] = useState(CENTRO_INICIAL)
   const [sagemakerRaw, setSagemakerRaw] = useState(null)
   const [bedrockPlan, setBedrockPlan] = useState(null)
   const [pedidoMetadata, setPedidoMetadata] = useState(null)
@@ -28,43 +38,71 @@ export default function App() {
   const [backendOnline, setBackendOnline] = useState(false)
   const [error, setError] = useState(null)
 
-  const ejecutarSimulacion = useCallback(async (ctx, scenarioId = null) => {
-    setLoading(true)
-    setError(null)
-    setPedidoMetadata(null)
-    setActiveScenarioId(scenarioId)
-    try {
-      const data = await simularCopiloto(ctx)
-      setSagemakerRaw(data.sagemaker_raw)
-      setBedrockPlan(data.bedrock_plan)
-      setBackendOnline(true)
-    } catch (err) {
-      setBackendOnline(false)
-      setError(
-        `No se pudo conectar con la API de FastAPI (${err.message}). Verifica que el backend esté corriendo en http://localhost:8000.`
-      )
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const ejecutarSimulacion = useCallback(
+    async (ctx, scenarioId = null, punto = puntoBusqueda, radio = radioMetros) => {
+      setLoading(true)
+      setError(null)
+      setPedidoMetadata(null)
+      setActiveScenarioId(scenarioId)
+      try {
+        const data = await simularCopiloto({
+          ...ctx,
+          lat: punto.lat,
+          lng: punto.lng,
+          radio_metros: radio,
+        })
+        setSagemakerRaw(data.sagemaker_raw)
+        setBedrockPlan(data.bedrock_plan)
+        setBackendOnline(true)
+      } catch (err) {
+        setBackendOnline(false)
+        setError(
+          `No se pudo conectar con la API de FastAPI (${err.message}). Verifica que el backend esté corriendo en http://localhost:8000.`
+        )
+      } finally {
+        setLoading(false)
+      }
+    },
+    [puntoBusqueda, radioMetros]
+  )
 
   useEffect(() => {
     async function init() {
+      let puntoInit = CENTRO_INICIAL
       try {
         const estado = await getEstadoComunidad()
         setComunidad(estado)
         setBackendOnline(true)
+        if (estado?.barrio?.centro) {
+          puntoInit = {
+            lat: estado.barrio.centro.lat,
+            lng: estado.barrio.centro.lng,
+            direccion: `Centro ${estado.barrio.nombre || 'Barrio'}`,
+          }
+          setPuntoBusqueda(puntoInit)
+        }
       } catch {
         setBackendOnline(false)
       }
-      await ejecutarSimulacion(ESCENARIOS_DEMO[0].contexto, ESCENARIOS_DEMO[0].id)
+      await ejecutarSimulacion(ESCENARIOS_DEMO[0].contexto, ESCENARIOS_DEMO[0].id, puntoInit, 500)
     }
     init()
-  }, [ejecutarSimulacion])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const handleSelectScenario = (escenario) => {
     setContexto(escenario.contexto)
-    ejecutarSimulacion(escenario.contexto, escenario.id)
+    ejecutarSimulacion(escenario.contexto, escenario.id, puntoBusqueda, radioMetros)
+  }
+
+  const handleChangeRadio = (nuevoRadio) => {
+    setRadioMetros(nuevoRadio)
+    ejecutarSimulacion(contexto, activeScenarioId, puntoBusqueda, nuevoRadio)
+  }
+
+  const handleSelectPunto = (nuevoPunto) => {
+    setPuntoBusqueda(nuevoPunto)
+    ejecutarSimulacion(contexto, activeScenarioId, nuevoPunto, radioMetros)
   }
 
   const handleEnviarPedidoLibre = async (texto) => {
@@ -72,7 +110,12 @@ export default function App() {
     setError(null)
     setActiveScenarioId(null)
     try {
-      const data = await enviarPedidoLibre(texto)
+      const data = await enviarPedidoLibre(texto, {
+        lat: puntoBusqueda.lat,
+        lng: puntoBusqueda.lng,
+        direccion_ref: puntoBusqueda.direccion,
+        radio_metros: radioMetros,
+      })
       setSagemakerRaw(data.sagemaker_raw)
       setBedrockPlan(data.bedrock_plan)
       setPedidoMetadata({
@@ -86,6 +129,30 @@ export default function App() {
       setBackendOnline(true)
     } catch (err) {
       setError(`Error al procesar pedido libre: ${err.message}`)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleCrearRequerimiento = async (payload) => {
+    setLoading(true)
+    setError(null)
+    setActiveScenarioId(null)
+    try {
+      const data = await crearRequerimiento(payload)
+      setSagemakerRaw(data.sagemaker_raw)
+      setBedrockPlan(data.bedrock_plan)
+      setPedidoMetadata({
+        texto_original: payload.descripcion,
+        tipo_mensaje: `Requerimiento Geolocalizado (${payload.pilar})`,
+        pilares_detectados: [payload.pilar],
+      })
+      if (data.estado_comunidad) {
+        setComunidad(data.estado_comunidad)
+      }
+      setBackendOnline(true)
+    } catch (err) {
+      setError(`Error al crear requerimiento geolocalizado: ${err.message}`)
     } finally {
       setLoading(false)
     }
@@ -140,6 +207,17 @@ export default function App() {
           loading={loading}
         />
 
+        <MapaComunitario
+          comunidad={comunidad}
+          bedrockPlan={bedrockPlan}
+          puntoBusqueda={puntoBusqueda}
+          radioMetros={radioMetros}
+          onChangeRadio={handleChangeRadio}
+          onSelectPunto={handleSelectPunto}
+          onCrearRequerimiento={handleCrearRequerimiento}
+          loading={loading}
+        />
+
         {/* Layout principal en 2 columnas */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Columna Izquierda: Contexto + Salida Cruda SageMaker */}
@@ -147,7 +225,7 @@ export default function App() {
             <ContextControls
               contexto={contexto}
               onChangeContexto={setContexto}
-              onSimular={(ctx) => ejecutarSimulacion(ctx, null)}
+              onSimular={(ctx) => ejecutarSimulacion(ctx, null, puntoBusqueda, radioMetros)}
               onEnviarPedidoLibre={handleEnviarPedidoLibre}
               loading={loading}
             />
