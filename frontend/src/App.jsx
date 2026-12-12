@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ESCENARIOS_DEMO } from './data/escenarios'
+import LoginPage from './pages/LoginPage'
 import UberCommunityPage from './pages/UberCommunityPage'
 import {
   API_BASE,
@@ -9,6 +10,7 @@ import {
   crearRequerimiento,
   enviarPedidoLibre,
   getAlimentos,
+  getAuthMe,
   getEstadoComunidad,
   guardarUsuario,
   loginUsuario,
@@ -52,6 +54,8 @@ export default function App() {
   const [comunidad, setComunidad] = useState(null)
   const [ofertasAlimentos, setOfertasAlimentos] = useState([])
   const [usuarioActual, setUsuarioActual] = useState(null)
+  const [autenticado, setAutenticado] = useState(false)
+  const [verificandoSesion, setVerificandoSesion] = useState(true)
   const [wsConnected, setWsConnected] = useState(false)
   const [cargandoInicial, setCargandoInicial] = useState(true)
   const [backendOnline, setBackendOnline] = useState(true)
@@ -153,48 +157,67 @@ export default function App() {
     [isArquitecto, ejecutarSimulacion]
   )
 
+  const cargarComunidadYAlimentos = useCallback(async () => {
+    let puntoInit = puntoRef.current || CENTRO_INICIAL
+    const radioInit = radioRef.current
+    const estado = await getEstadoComunidad()
+    setComunidad(estado)
+    setBackendOnline(true)
+    if (estado?.barrio?.centro) {
+      puntoInit = {
+        lat: estado.barrio.centro.lat,
+        lng: estado.barrio.centro.lng,
+        direccion: `Centro ${estado.barrio.nombre || 'Barrio'}`,
+      }
+      setPuntoBusqueda(puntoInit)
+    }
+    await cargarAlimentos(puntoInit, radioInit)
+    return estado
+  }, [cargarAlimentos])
+
   const inicializarApp = useCallback(async () => {
     setCargandoInicial(true)
-    let puntoInit = CENTRO_INICIAL
-    const radioInit = radioRef.current
+    setVerificandoSesion(true)
     try {
-      const estado = await getEstadoComunidad()
-      setComunidad(estado)
-      setBackendOnline(true)
-      if (estado?.usuarios?.length) {
-        const savedUserId = localStorage.getItem('nexovecinal_user_id')
-        const encontrado = estado.usuarios.find((u) => u.id === savedUserId)
-        setUsuarioActual(encontrado || estado.usuarios[0])
+      const token = localStorage.getItem('nexovecinal_token')
+      if (!token) {
+        setAutenticado(false)
+        setUsuarioActual(null)
+        return
       }
-      if (estado?.barrio?.centro) {
-        puntoInit = {
-          lat: estado.barrio.centro.lat,
-          lng: estado.barrio.centro.lng,
-          direccion: `Centro ${estado.barrio.nombre || 'Barrio'}`,
-        }
-        setPuntoBusqueda(puntoInit)
+      const me = await getAuthMe()
+      if (!me?.autenticado || !me.usuario) {
+        localStorage.removeItem('nexovecinal_token')
+        localStorage.removeItem('nexovecinal_user_id')
+        setAutenticado(false)
+        setUsuarioActual(null)
+        return
       }
-      await cargarAlimentos(puntoInit, radioInit)
+      setUsuarioActual(me.usuario)
+      setAutenticado(true)
+      await cargarComunidadYAlimentos()
     } catch {
       setBackendOnline(false)
     } finally {
+      setVerificandoSesion(false)
       setCargandoInicial(false)
     }
-  }, [cargarAlimentos])
+  }, [cargarComunidadYAlimentos])
 
   useEffect(() => {
     inicializarApp()
   }, [inicializarApp])
 
-  // Al entrar a /arquitecto, ejecutar simulación inicial si aún no hay resultado
+  // Al entrar a /arquitecto autenticado, ejecutar simulación inicial si aún no hay resultado
   useEffect(() => {
-    if (isArquitecto && !sagemakerRaw && !loading) {
+    if (autenticado && isArquitecto && !sagemakerRaw && !loading) {
       ejecutarSimulacion(contexto, activeScenarioId, puntoBusqueda, radioMetros)
     }
-  }, [isArquitecto, sagemakerRaw, loading, contexto, activeScenarioId, puntoBusqueda, radioMetros, ejecutarSimulacion])
+  }, [autenticado, isArquitecto, sagemakerRaw, loading, contexto, activeScenarioId, puntoBusqueda, radioMetros, ejecutarSimulacion])
 
   // WebSocket liviano `/ws/barrio`: solo recibe {event, resumen, entidad_id} y hace refetch con debounce
   useEffect(() => {
+    if (!autenticado) return undefined
     let ws = null
     let reconnectTimer = null
     let disposed = false
@@ -260,16 +283,40 @@ export default function App() {
       if (refetchDebounceRef.current) clearTimeout(refetchDebounceRef.current)
       if (ws) ws.close()
     }
-  }, [refrescarEstado])
+  }, [autenticado, refrescarEstado])
 
   // Polling de respaldo cada 15s cuando el WebSocket no está conectado (ej. HTTP API en AWS Lambda)
   useEffect(() => {
-    if (wsConnected) return undefined
+    if (!autenticado || wsConnected) return undefined
     const timer = setInterval(() => {
       refrescarEstado()
     }, 15000)
     return () => clearInterval(timer)
-  }, [wsConnected, refrescarEstado])
+  }, [autenticado, wsConnected, refrescarEstado])
+
+  const handleLoginSuccess = async (usuario, token) => {
+    if (token) localStorage.setItem('nexovecinal_token', token)
+    if (usuario?.id) localStorage.setItem('nexovecinal_user_id', usuario.id)
+    setUsuarioActual(usuario)
+    setAutenticado(true)
+    setError(null)
+    setStatusNotice(`¡Bienvenido/a, ${usuario.nombre}!`)
+    try {
+      await cargarComunidadYAlimentos()
+    } catch {
+      setBackendOnline(false)
+    }
+  }
+
+  const handleLogout = () => {
+    localStorage.removeItem('nexovecinal_token')
+    localStorage.removeItem('nexovecinal_user_id')
+    setAutenticado(false)
+    setUsuarioActual(null)
+    setWsConnected(false)
+    setStatusNotice(null)
+    setError(null)
+  }
 
   const handleChangeRadio = (nuevoRadio) => {
     setRadioMetros(nuevoRadio)
@@ -531,6 +578,14 @@ export default function App() {
     }
   }
 
+  if (verificandoSesion) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-950 text-sm font-bold text-white">
+        Verificando sesión de NexoVecinal AI...
+      </div>
+    )
+  }
+
   return (
     <Suspense
       fallback={
@@ -541,70 +596,95 @@ export default function App() {
     >
       <Routes>
         <Route
+          path="/login"
+          element={
+            autenticado ? (
+              <Navigate to="/" replace />
+            ) : (
+              <LoginPage
+                easyRead={easyRead}
+                onToggleEasyRead={() => setEasyRead((v) => !v)}
+                onLoginSuccess={handleLoginSuccess}
+                backendOnline={backendOnline}
+              />
+            )
+          }
+        />
+        <Route
           path="/"
           element={
-            <UberCommunityPage
-              comunidad={comunidad}
-              ofertasAlimentos={ofertasAlimentos}
-              usuarioActual={usuarioActual}
-              onCambiarUsuario={handleCambiarUsuario}
-              onGuardarPerfil={handleGuardarPerfil}
-              puntoBusqueda={puntoBusqueda}
-              onSelectPunto={handleSelectPunto}
-              radioMetros={radioMetros}
-              onChangeRadio={handleChangeRadio}
-              onPublicarAlimento={handlePublicarAlimento}
-              onSolicitarAlimento={handleSolicitarAlimento}
-              onCrearRequerimiento={handleCrearRequerimiento}
-              onResponderMatch={handleResponderMatch}
-              onFinalizarYCalificar={handleFinalizarYCalificar}
-              onCrearEmergencia={handleCrearEmergencia}
-              onResolverEmergencia={handleResolverEmergencia}
-              onReiniciarDemo={handleReiniciarDemo}
-              easyRead={easyRead}
-              onToggleEasyRead={() => setEasyRead((v) => !v)}
-              wsConnected={wsConnected}
-              cargandoInicial={cargandoInicial}
-              backendOnline={backendOnline}
-              onReintentar={inicializarApp}
-              loading={loading}
-              notice={statusNotice}
-              error={error}
-            />
+            !autenticado ? (
+              <Navigate to="/login" replace />
+            ) : (
+              <UberCommunityPage
+                comunidad={comunidad}
+                ofertasAlimentos={ofertasAlimentos}
+                usuarioActual={usuarioActual}
+                onCambiarUsuario={handleCambiarUsuario}
+                onGuardarPerfil={handleGuardarPerfil}
+                onLogout={handleLogout}
+                puntoBusqueda={puntoBusqueda}
+                onSelectPunto={handleSelectPunto}
+                radioMetros={radioMetros}
+                onChangeRadio={handleChangeRadio}
+                onPublicarAlimento={handlePublicarAlimento}
+                onSolicitarAlimento={handleSolicitarAlimento}
+                onCrearRequerimiento={handleCrearRequerimiento}
+                onResponderMatch={handleResponderMatch}
+                onFinalizarYCalificar={handleFinalizarYCalificar}
+                onCrearEmergencia={handleCrearEmergencia}
+                onResolverEmergencia={handleResolverEmergencia}
+                onReiniciarDemo={handleReiniciarDemo}
+                easyRead={easyRead}
+                onToggleEasyRead={() => setEasyRead((v) => !v)}
+                wsConnected={wsConnected}
+                cargandoInicial={cargandoInicial}
+                backendOnline={backendOnline}
+                onReintentar={inicializarApp}
+                loading={loading}
+                notice={statusNotice}
+                error={error}
+              />
+            )
           }
         />
         <Route
           path="/arquitecto"
           element={
-            <ArquitectoAwsPage
-              easyRead={easyRead}
-              onToggleEasyRead={() => setEasyRead((v) => !v)}
-              activeScenarioId={activeScenarioId}
-              onSelectScenario={handleSelectScenario}
-              contexto={contexto}
-              onChangeContexto={setContexto}
-              onSimular={ejecutarSimulacion}
-              onEnviarPedidoLibre={handleEnviarPedidoLibre}
-              sagemakerRaw={sagemakerRaw}
-              bedrockPlan={bedrockPlan}
-              pedidoMetadata={pedidoMetadata}
-              comunidad={comunidad}
-              puntoBusqueda={puntoBusqueda}
-              radioMetros={radioMetros}
-              onChangeRadio={handleChangeRadio}
-              onSelectPunto={handleSelectPunto}
-              onCrearRequerimiento={handleCrearRequerimiento}
-              onProponerMatch={handleProponerMatch}
-              onResponderMatch={handleResponderMatch}
-              onCrearEmergencia={handleCrearEmergencia}
-              onResolverEmergencia={handleResolverEmergencia}
-              onReiniciarDemo={handleReiniciarDemo}
-              wsConnected={wsConnected}
-              loading={loading}
-            />
+            !autenticado ? (
+              <Navigate to="/login" replace />
+            ) : (
+              <ArquitectoAwsPage
+                easyRead={easyRead}
+                onToggleEasyRead={() => setEasyRead((v) => !v)}
+                activeScenarioId={activeScenarioId}
+                onSelectScenario={handleSelectScenario}
+                contexto={contexto}
+                onChangeContexto={setContexto}
+                onSimular={ejecutarSimulacion}
+                onEnviarPedidoLibre={handleEnviarPedidoLibre}
+                sagemakerRaw={sagemakerRaw}
+                bedrockPlan={bedrockPlan}
+                pedidoMetadata={pedidoMetadata}
+                comunidad={comunidad}
+                puntoBusqueda={puntoBusqueda}
+                radioMetros={radioMetros}
+                onChangeRadio={handleChangeRadio}
+                onSelectPunto={handleSelectPunto}
+                onCrearRequerimiento={handleCrearRequerimiento}
+                onProponerMatch={handleProponerMatch}
+                onResponderMatch={handleResponderMatch}
+                onCrearEmergencia={handleCrearEmergencia}
+                onResolverEmergencia={handleResolverEmergencia}
+                onReiniciarDemo={handleReiniciarDemo}
+                onLogout={handleLogout}
+                wsConnected={wsConnected}
+                loading={loading}
+              />
+            )
           }
         />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to={autenticado ? '/' : '/login'} replace />} />
       </Routes>
     </Suspense>
   )

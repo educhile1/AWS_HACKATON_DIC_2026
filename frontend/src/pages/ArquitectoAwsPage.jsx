@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, BarChart3, Code2, Eye, RotateCcw, Sparkles } from 'lucide-react'
+import { ArrowLeft, BarChart3, CloudUpload, Code2, Database, Eye, LogOut, RotateCcw, Sparkles } from 'lucide-react'
 import BandejaMatches from '../components/BandejaMatches'
 import BedrockCopilot from '../components/BedrockCopilot'
 import CommunityDirectory from '../components/CommunityDirectory'
@@ -9,6 +9,7 @@ import EmergenciasBanner from '../components/EmergenciasBanner'
 import MapaComunitario from '../components/MapaComunitario'
 import SageMakerCard from '../components/SageMakerCard'
 import ScenarioBar from '../components/ScenarioBar'
+import { generarAwsExport, getAwsExportResumen } from '../services/api'
 
 export default function ArquitectoAwsPage({
   easyRead,
@@ -33,10 +34,30 @@ export default function ArquitectoAwsPage({
   onCrearEmergencia,
   onResolverEmergencia,
   onReiniciarDemo,
+  onLogout,
   wsConnected,
   loading,
 }) {
   const [showPrompt, setShowPrompt] = useState(false)
+  const [awsResumen, setAwsResumen] = useState(null)
+  const [exportManifest, setExportManifest] = useState(null)
+  const [exportBusy, setExportBusy] = useState(false)
+
+  useEffect(() => {
+    getAwsExportResumen()
+      .then((res) => setAwsResumen(res))
+      .catch(() => {})
+  }, [comunidad])
+
+  const handleGenerarExport = async () => {
+    setExportBusy(true)
+    try {
+      const res = await generarAwsExport()
+      setExportManifest(res.manifest)
+    } finally {
+      setExportBusy(false)
+    }
+  }
   const matches = comunidad?.matches || []
   const emergencias = comunidad?.emergencias_activas || []
   const metricasModelo = sagemakerRaw?.metricas_modelo || null
@@ -120,6 +141,16 @@ export default function ArquitectoAwsPage({
               <Eye className="h-4 w-4" />
               Letra Grande: {easyRead ? 'ON' : 'OFF'}
             </button>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25"
+              >
+                <LogOut className="h-4 w-4" />
+                Salir
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -184,6 +215,65 @@ export default function ArquitectoAwsPage({
               {sagemakerRaw?.nota_datos ||
                 'Métricas calculadas sobre un dataset sintético de 2.500 registros generado con reglas conocidas. En producción se reentrena con datos históricos reales en Amazon SageMaker.'}
             </p>
+          </section>
+        )}
+
+        {/* Modelo Relacional & Exportación AWS */}
+        {awsResumen && (
+          <section className="mb-6 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Database className="h-5 w-5 text-emerald-600" />
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  Modelo Relacional Local ({awsResumen.motor_activo?.toUpperCase()}) &amp; Exportación a AWS
+                </h2>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+                    awsResumen.integridad_fk_ok
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-rose-100 text-rose-800'
+                  }`}
+                >
+                  {awsResumen.integridad_fk_ok ? 'FK Integrity OK' : 'FK Error'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                disabled={exportBusy}
+                onClick={handleGenerarExport}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-600 disabled:opacity-50"
+              >
+                <CloudUpload className="h-4 w-4" />
+                {exportBusy
+                  ? 'Exportando...'
+                  : 'Generar Paquete AWS (RDS + DynamoDB + Cognito + S3)'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+              {Object.entries(awsResumen.tablas || {}).map(([tabla, count]) => (
+                <div key={tabla} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                  <p className="truncate font-mono text-[11px] text-slate-600">{tabla}</p>
+                  <p className="text-sm font-extrabold text-slate-900">{count} filas</p>
+                </div>
+              ))}
+            </div>
+
+            {exportManifest && (
+              <div className="mt-3 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-950">
+                <p className="font-extrabold">
+                  Paquete AWS generado en <code>infra/exports/</code>:
+                </p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5 font-mono text-[11px]">
+                  <li>RDS PostgreSQL: infra/exports/rds_aurora_postgres_seed.sql</li>
+                  <li>DynamoDB: infra/exports/dynamodb_batch_write.json</li>
+                  <li>Amazon Cognito: infra/exports/cognito_users_import.csv</li>
+                  <li>Amazon S3: infra/exports/s3_uploads_manifest.json</li>
+                  <li>Manifiesto: infra/exports/aws_migration_manifest.json</li>
+                </ul>
+              </div>
+            )}
           </section>
         )}
 

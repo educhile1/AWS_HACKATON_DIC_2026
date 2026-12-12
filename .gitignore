@@ -13,7 +13,13 @@ env/
 
 # Estado de ejecución local (se restaura desde comunidad_db.seed.json)
 backend/data/comunidad_db.json
+backend/data/nexovecinal.db
+backend/data/nexovecinal.db-*
 backend/uploads/alimentos/comida-*
+
+# Paquete de exportación AWS generado localmente
+infra/exports/*
+!infra/exports/.gitkeep
 
 # Frontend Node / Vite
 frontend/node_modules/

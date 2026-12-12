@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Cpu, Eye, HeartHandshake, Volume2 } from 'lucide-react'
+import { AlertTriangle, Cpu, Eye, HeartHandshake, LogOut, Volume2 } from 'lucide-react'
 import BottomSheetMovil from '../components/uber/BottomSheetMovil'
 import MapaPantallaCompleta from '../components/uber/MapaPantallaCompleta'
 import ModalAlertaUrgente from '../components/uber/ModalAlertaUrgente'
@@ -20,6 +20,7 @@ export default function UberCommunityPage({
   usuarioActual,
   onCambiarUsuario,
   onGuardarPerfil,
+  onLogout,
   puntoBusqueda,
   onSelectPunto,
   radioMetros,
@@ -209,6 +210,7 @@ export default function UberCommunityPage({
           notifsUsuario={notifsUsuario}
           onOpenOnboarding={() => setShowOnboarding(true)}
           onCambiarUsuario={onCambiarUsuario}
+          onLogout={onLogout}
           onReiniciarDemo={onReiniciarDemo}
           muteSound={muteSound}
           onToggleMuteSound={handleToggleMuteSound}
@@ -312,6 +314,19 @@ export default function UberCommunityPage({
               <span className="hidden md:inline">Vista Arquitecto AWS</span>
               <span className="md:hidden">AWS</span>
             </Link>
+
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Cerrar sesión"
+                aria-label="Cerrar sesión"
+                className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-700 hover:bg-rose-50 hover:text-rose-700"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">Salir</span>
+              </button>
+            )}
           </div>
         </div>
 

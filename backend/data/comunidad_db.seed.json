@@ -1,5 +1,6 @@
 {
   "barrio": {
+    "id": "barrio-01",
     "nombre": "Villa Esperanza Norte",
     "comuna": "Providencia / Barrio Italia Sur",
     "ciudad": "Santiago",
@@ -11,6 +12,7 @@
   "voluntarios": [
     {
       "id": "vol-01",
+      "usuario_id": "usr-05",
       "nombre": "Camila Rojas",
       "edad": 32,
       "rol": "Enfermera comunitaria",
@@ -38,6 +40,7 @@
     },
     {
       "id": "vol-02",
+      "usuario_id": "usr-04",
       "nombre": "Matías Fuentes",
       "edad": 41,
       "rol": "Técnico gasfíter y eléctrico",
@@ -173,6 +176,7 @@
   "adultos_mayores": [
     {
       "id": "am-01",
+      "usuario_id": "usr-01",
       "nombre": "Sra. Rosa Morales",
       "edad": 81,
       "condicion_movilidad": "Movilidad reducida con bastón; evita escaleras y veredas mojadas",
@@ -231,6 +235,8 @@
   "comercios": [
     {
       "id": "com-01",
+      "barrio_id": "barrio-01",
+      "propietario_usuario_id": null,
       "nombre": "Panadería La Espiga Dorada",
       "rubro": "Panadería artesanal",
       "encargado": "Don Ernesto Tapia",
@@ -245,6 +251,8 @@
     },
     {
       "id": "com-02",
+      "barrio_id": "barrio-01",
+      "propietario_usuario_id": "usr-03",
       "nombre": "Verdulería El Huerto de Doña Carmen",
       "rubro": "Frutas y verduras",
       "encargado": "Doña Carmen Silva",
@@ -259,6 +267,8 @@
     },
     {
       "id": "com-03",
+      "barrio_id": "barrio-01",
+      "propietario_usuario_id": null,
       "nombre": "Almacén Don Pepe",
       "rubro": "Abarrotes y lácteos",
       "encargado": "José 'Pepe' Navarro",
@@ -332,6 +342,9 @@
   "usuarios": [
     {
       "id": "usr-01",
+      "barrio_id": "barrio-01",
+      "es_demo": true,
+      "rol_demo": "Adulta Mayor · Receptora",
       "nombre": "Sra. Rosa Morales",
       "email": "rosa.morales@barrio.cl",
       "descripcion": "Adulta mayor de 81 años. Vivo en Pasaje Los Aromos y agradezco apoyo con compras y almuerzos en días fríos.",
@@ -351,6 +364,9 @@
     },
     {
       "id": "usr-02",
+      "barrio_id": "barrio-01",
+      "es_demo": true,
+      "rol_demo": "Vecino Voluntario · Cocinero y Apoyo",
       "nombre": "Carlos Riquelme",
       "email": "carlos.cocina@barrio.cl",
       "descripcion": "Vecino apasionado por la cocina casera. Siempre preparo porciones extra para compartir en el barrio.",
@@ -372,6 +388,8 @@
     },
     {
       "id": "usr-03",
+      "barrio_id": "barrio-01",
+      "es_demo": false,
       "nombre": "Doña Carmen Silva",
       "email": "huerto.carmen@barrio.cl",
       "descripcion": "Dueña de Verdulería El Huerto. Comparto canastas de verduras e insumos frescos antes del cierre.",
@@ -392,6 +410,8 @@
     },
     {
       "id": "usr-04",
+      "barrio_id": "barrio-01",
+      "es_demo": false,
       "nombre": "Matías Fuentes",
       "email": "matias.oficios@barrio.cl",
       "descripcion": "Técnico gasfíter y eléctrico con furgón utilitario. Ayudo con fugas, electricidad y traslados.",
@@ -414,6 +434,8 @@
     },
     {
       "id": "usr-05",
+      "barrio_id": "barrio-01",
+      "es_demo": false,
       "nombre": "Camila Rojas",
       "email": "camila.salud@barrio.cl",
       "descripcion": "Enfermera comunitaria. Apoyo a adultos mayores con control de presión, compras y emergencias.",
@@ -446,6 +468,7 @@
       "estado_alimento": "lista_para_servir",
       "imagen_url": "/uploads/alimentos/almuerzo_casero.svg",
       "ofertante_id": "usr-02",
+      "comercio_id": null,
       "ofertante_nombre": "Carlos Riquelme",
       "ofertante_rating": 4.9,
       "direccion_ref": "Avenida Italia #1310",
@@ -466,6 +489,7 @@
       "estado_alimento": "cruda_insumos",
       "imagen_url": "/uploads/alimentos/canasta_verduras.svg",
       "ofertante_id": "usr-03",
+      "comercio_id": "com-02",
       "ofertante_nombre": "Doña Carmen Silva",
       "ofertante_rating": 4.8,
       "direccion_ref": "Calle Las Acacias #95",

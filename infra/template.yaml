@@ -8,6 +8,13 @@ Parameters:
   EnvironmentName:
     Type: String
     Default: prod
+  RepoBackend:
+    Type: String
+    Default: dynamodb
+    AllowedValues: [dynamodb, postgres]
+  DatabaseUrl:
+    Type: String
+    Default: ''
   SageMakerEndpointName:
     Type: String
     Default: nexovecinal-predictivo-prod
@@ -95,6 +102,29 @@ Resources:
         - AttributeName: id
           KeyType: HASH
 
+  NexoVecinalUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub 'nexovecinal-users-${EnvironmentName}'
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireNumbers: true
+
+  NexoVecinalUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub 'nexovecinal-web-${EnvironmentName}'
+      UserPoolId: !Ref NexoVecinalUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+        - ALLOW_USER_SRP_AUTH
+
   # Nota: HttpApi no mantiene conexiones WebSocket persistentes; el frontend activa
   # polling cada 15s como respaldo automático, o se puede añadir un AWS::ApiGatewayV2::Api WebSocket.
   NexoVecinalApiFunction:
@@ -108,9 +138,11 @@ Resources:
           BEDROCK_MODE: live
           BEDROCK_MODEL_ID: !Ref BedrockModelId
           SAGEMAKER_ENDPOINT_NAME: !Ref SageMakerEndpointName
-          REPO_BACKEND: dynamodb
+          REPO_BACKEND: !Ref RepoBackend
+          DATABASE_URL: !Ref DatabaseUrl
           COMUNIDAD_TABLE: !Ref ComunidadTable
           UPLOADS_BUCKET: !Ref AlimentosUploadsBucket
+          COGNITO_USER_POOL_ID: !Ref NexoVecinalUserPool
           CORS_ORIGINS: !Ref CorsOrigins
           NEXO_REQUIRE_AUTH: 'true'
       Policies:
@@ -151,3 +183,9 @@ Outputs:
   ComunidadTableName:
     Description: Tabla DynamoDB principal del repositorio intercambiable
     Value: !Ref ComunidadTable
+  UserPoolId:
+    Description: ID del User Pool de Amazon Cognito para autenticación vecinal
+    Value: !Ref NexoVecinalUserPool
+  UserPoolClientId:
+    Description: Client ID de Amazon Cognito para el frontend React
+    Value: !Ref NexoVecinalUserPoolClient

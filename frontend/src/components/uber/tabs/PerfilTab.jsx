@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bell, RotateCcw, Star, UserCheck, Volume2, VolumeX } from 'lucide-react'
+import { Bell, LogOut, RotateCcw, Star, UserCheck, Volume2, VolumeX } from 'lucide-react'
 import { leerEnVozAlta } from '../../../utils/voz'
 
 export default function PerfilTab({
@@ -8,6 +8,7 @@ export default function PerfilTab({
   notifsUsuario = [],
   onOpenOnboarding,
   onCambiarUsuario,
+  onLogout,
   onReiniciarDemo,
   muteSound,
   onToggleMuteSound,
@@ -130,9 +131,22 @@ export default function PerfilTab({
                 }`}
               >
                 <div className="min-w-0 pr-2">
-                  <p className="truncate font-extrabold">{u.nombre}</p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate font-extrabold">{u.nombre}</p>
+                    {u.es_demo && (
+                      <span
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                          selected
+                            ? 'bg-emerald-400 text-slate-950'
+                            : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        DEMO
+                      </span>
+                    )}
+                  </div>
                   <p className={`truncate text-xs ${selected ? 'text-slate-300' : 'text-slate-600'}`}>
-                    {u.capacidades?.length ? u.capacidades[0] : u.necesidades?.[0] || 'Vecino'}
+                    {u.rol_demo || (u.capacidades?.length ? u.capacidades[0] : u.necesidades?.[0] || 'Vecino')}
                   </p>
                 </div>
                 <span className="shrink-0 font-bold">★ {Number(u.rating || 5).toFixed(1)}</span>
@@ -175,16 +189,29 @@ export default function PerfilTab({
         )}
       </div>
 
-      {/* Reiniciar demo */}
-      <button
-        type="button"
-        disabled={loading}
-        onClick={onReiniciarDemo}
-        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-extrabold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
-      >
-        <RotateCcw className="h-4 w-4" />
-        Reiniciar Datos de Demo (Volver al estado inicial)
-      </button>
+      {/* Reiniciar demo y Cerrar sesión */}
+      <div className="space-y-2">
+        <button
+          type="button"
+          disabled={loading}
+          onClick={onReiniciarDemo}
+          className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-extrabold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+        >
+          <RotateCcw className="h-4 w-4" />
+          Reiniciar Datos de Demo (Volver al estado inicial)
+        </button>
+
+        {onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-extrabold text-rose-800 hover:bg-rose-100"
+          >
+            <LogOut className="h-4 w-4" />
+            Cerrar Sesión (Volver al Login)
+          </button>
+        )}
+      </div>
     </div>
   )
 }

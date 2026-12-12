@@ -398,6 +398,94 @@ def me(usuario: dict[str, Any] | None = Depends(usuario_autenticado_opcional)) -
     return {"autenticado": True, "usuario": _sanitizar_usuario(usuario)}
 
 
+@app.get("/api/auth/demo-users")
+def listar_usuarios_demo() -> dict[str, Any]:
+    """Expone las 2 cuentas demo habilitadas para pruebas locales (desactivable en prod)."""
+    if os.getenv("NEXO_DISABLE_DEMO_USERS", "false").strip().lower() == "true":
+        return {"demo_habilitado": False, "usuarios_demo": []}
+
+    estado = repo.obtener_estado_completo()
+    demos = []
+    for u in estado.get("usuarios", []):
+        if u.get("es_demo"):
+            demos.append(
+                {
+                    "id": u["id"],
+                    "nombre": u["nombre"],
+                    "email": u.get("email", ""),
+                    "pin_demo": "1234",
+                    "rol_demo": u.get("rol_demo")
+                    or (
+                        "Voluntario / Ofertante"
+                        if u.get("capacidades")
+                        else "Receptor / Adulto Mayor"
+                    ),
+                    "descripcion": u.get("descripcion", ""),
+                    "direccion_ref": u.get("direccion_ref", ""),
+                    "avatar_color": u.get("avatar_color", "#0f172a"),
+                    "necesidades": u.get("necesidades", []),
+                    "capacidades": u.get("capacidades", []),
+                    "rating": float(u.get("rating", 5.0)),
+                }
+            )
+    return {"demo_habilitado": True, "usuarios_demo": demos}
+
+
+# --- Modelo Relacional y Exportación AWS ---
+
+
+@app.get("/api/export/aws-resumen")
+def resumen_export_aws() -> dict[str, Any]:
+    """Retorna métricas del modelo relacional actual y objetivos soportados en AWS."""
+    estado = repo.obtener_estado_completo()
+    integridad = (
+        repo.verificar_integridad_relacional()
+        if hasattr(repo, "verificar_integridad_relacional")
+        else None
+    )
+    tablas = {
+        "barrios": 1,
+        "usuarios": len(estado.get("usuarios", [])),
+        "voluntarios": len(estado.get("voluntarios", [])),
+        "adultos_mayores": len(estado.get("adultos_mayores", [])),
+        "comercios": len(estado.get("comercios", [])),
+        "ofertas_alimentos": len(estado.get("ofertas_alimentos", [])),
+        "solicitudes": len(estado.get("solicitudes_activas", [])),
+        "matches": len(estado.get("matches", [])),
+        "calificaciones": len(estado.get("calificaciones", [])),
+        "emergencias": len(estado.get("emergencias_activas", [])),
+        "notificaciones": len(estado.get("notificaciones", [])),
+        "acciones_coordinadas": len(estado.get("acciones_coordinadas", [])),
+    }
+    return {
+        "motor_activo": os.getenv("REPO_BACKEND", "sqlite").strip().lower(),
+        "integridad_fk_ok": integridad["integridad_fk_ok"] if integridad else True,
+        "archivo_bd": integridad["archivo"] if integridad else str(getattr(repo, "db_path", "")),
+        "tablas": tablas,
+        "servicios_aws_destino": [
+            "Amazon RDS / Aurora PostgreSQL (schema_aws.sql)",
+            "Amazon DynamoDB (dynamodb_batch_write.json)",
+            "Amazon Cognito User Pool (cognito_users_import.csv)",
+            "Amazon S3 (s3_uploads_manifest.json)",
+            "Amazon SageMaker + Amazon Bedrock + AWS Lambda (infra/template.yaml)",
+        ],
+    }
+
+
+@app.post("/api/export/aws-generar")
+def generar_export_aws() -> dict[str, Any]:
+    """Genera el paquete completo de migración a AWS en `infra/exports/`."""
+    from scripts.export_to_aws import exportar_bundle_aws
+
+    estado = repo.obtener_estado_completo()
+    manifest = exportar_bundle_aws(estado, uploads_dir=ALIMENTOS_UPLOADS_DIR)
+    return {
+        "status": "ok",
+        "mensaje": "Paquete AWS generado (RDS PostgreSQL, DynamoDB, Cognito y S3).",
+        "manifest": manifest,
+    }
+
+
 # --- Reinicio de Demo ---
 
 

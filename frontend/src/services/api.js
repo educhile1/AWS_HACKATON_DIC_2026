@@ -39,6 +39,24 @@ export function loginUsuario(email, pin) {
   })
 }
 
+export function getAuthMe() {
+  return request('/api/auth/me')
+}
+
+export function getDemoUsers() {
+  return request('/api/auth/demo-users')
+}
+
+export function getAwsExportResumen() {
+  return request('/api/export/aws-resumen')
+}
+
+export function generarAwsExport() {
+  return request('/api/export/aws-generar', {
+    method: 'POST',
+  })
+}
+
 export function reiniciarDemo() {
   return request('/api/demo/reiniciar', {
     method: 'POST',
