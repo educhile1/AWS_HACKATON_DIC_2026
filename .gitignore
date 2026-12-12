@@ -1,0 +1,23 @@
+# Entornos virtuales Python
+.venv/
+backend/.venv/
+venv/
+env/
+
+# Artefactos Python
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Frontend Node / Vite
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Variables de entorno y temporales
+.env
+.env.local
+*.log
+.DS_Store
+Thumbs.db

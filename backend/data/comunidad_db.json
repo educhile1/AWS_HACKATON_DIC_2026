@@ -1,0 +1,275 @@
+{
+  "barrio": {
+    "nombre": "Villa Esperanza Norte",
+    "comuna": "Providencia / Barrio Italia Sur",
+    "ciudad": "Santiago"
+  },
+  "voluntarios": [
+    {
+      "id": "vol-01",
+      "nombre": "Camila Rojas",
+      "edad": 32,
+      "rol": "Enfermera comunitaria",
+      "habilidades": [
+        "enfermeria",
+        "acompanamiento",
+        "compras",
+        "farmacia",
+        "control_presion"
+      ],
+      "disponibilidad": "Tardes y emergencias vecinales",
+      "disponible": true,
+      "distancia_metros": 180,
+      "recursos": [
+        "botiquin",
+        "tensiometro",
+        "bicicleta_carga"
+      ],
+      "telefono": "+56 9 8412 3301",
+      "sector": "Pasaje Los Aromos",
+      "calificacion": 4.9,
+      "acciones_completadas": 14
+    },
+    {
+      "id": "vol-02",
+      "nombre": "Matías Fuentes",
+      "edad": 41,
+      "rol": "Técnico gasfíter y eléctrico",
+      "habilidades": [
+        "gasfiteria",
+        "electricidad",
+        "reparaciones_hogar",
+        "sellado_techumbres"
+      ],
+      "disponibilidad": "Tardes después de las 17:00 y fines de semana",
+      "disponible": true,
+      "distancia_metros": 240,
+      "recursos": [
+        "caja_herramientas_completa",
+        "llave_inglesa",
+        "taladro_inalambrico",
+        "escalera_plegable"
+      ],
+      "telefono": "+56 9 7654 2190",
+      "sector": "Calle Las Acacias",
+      "calificacion": 4.9,
+      "acciones_completadas": 19
+    },
+    {
+      "id": "vol-03",
+      "nombre": "Sofía Herrera",
+      "edad": 26,
+      "rol": "Profesora de matemáticas y apoyo escolar",
+      "habilidades": [
+        "tutoria_escolar",
+        "matematicas",
+        "lectura",
+        "apoyo_digital",
+        "acompanamiento"
+      ],
+      "disponibilidad": "Sábados, domingos y tardes de semana",
+      "disponible": true,
+      "distancia_metros": 310,
+      "recursos": [
+        "notebook",
+        "guias_escolares",
+        "impresora"
+      ],
+      "telefono": "+56 9 9123 4487",
+      "sector": "Avenida Central",
+      "calificacion": 5.0,
+      "acciones_completadas": 11
+    },
+    {
+      "id": "vol-04",
+      "nombre": "Roberto Méndez",
+      "edad": 48,
+      "rol": "Conductor solidario y logística",
+      "habilidades": [
+        "transporte_alimentos",
+        "retiro_excedentes",
+        "logistica",
+        "compras"
+      ],
+      "disponibilidad": "19:00 a 21:30 hrs todos los días",
+      "disponible": true,
+      "distancia_metros": 150,
+      "recursos": [
+        "vehiculo_furgon",
+        "cajas_termicas",
+        "carro_plegable"
+      ],
+      "telefono": "+56 9 6220 9811",
+      "sector": "Esquina Plaza Vecinal",
+      "calificacion": 4.8,
+      "acciones_completadas": 23
+    },
+    {
+      "id": "vol-05",
+      "nombre": "Elena Vargas",
+      "edad": 55,
+      "rol": "Coordinadora de olla y red alimentaria",
+      "habilidades": [
+        "cocina_comunitaria",
+        "distribucion_alimentos",
+        "acompanamiento",
+        "compras"
+      ],
+      "disponibilidad": "Mañanas y horario de cierre comercial",
+      "disponible": true,
+      "distancia_metros": 220,
+      "recursos": [
+        "bolsas_reutilizables",
+        "olla_comunitaria",
+        "andador_prestamo"
+      ],
+      "telefono": "+56 9 5309 7742",
+      "sector": "Pasaje El Roble",
+      "calificacion": 5.0,
+      "acciones_completadas": 27
+    },
+    {
+      "id": "vol-06",
+      "nombre": "Diego Morales",
+      "edad": 37,
+      "rol": "Carpintero y banco de herramientas",
+      "habilidades": [
+        "carpinteria",
+        "electricidad",
+        "prestamo_herramientas",
+        "tutoria_escolar"
+      ],
+      "disponibilidad": "Fines de semana y tardes",
+      "disponible": true,
+      "distancia_metros": 410,
+      "recursos": [
+        "taladro_percutor",
+        "sierra_manual",
+        "silla_ruedas_prestamo",
+        "muletas_prestamo"
+      ],
+      "telefono": "+56 9 9881 1205",
+      "sector": "Calle Los Olmos",
+      "calificacion": 4.7,
+      "acciones_completadas": 9
+    }
+  ],
+  "adultos_mayores": [
+    {
+      "id": "am-01",
+      "nombre": "Sra. Rosa Morales",
+      "edad": 81,
+      "condicion_movilidad": "Movilidad reducida con bastón; evita escaleras y veredas mojadas",
+      "condicion_salud": "Hipertensión controlada (toma enalapril diario) y artrosis leve",
+      "ultimo_contacto": "2026-12-08",
+      "dias_sin_contacto": 4,
+      "direccion_ref": "Pasaje Los Aromos #42",
+      "preferencia_contacto": "WhatsApp con letra grande o llamada breve",
+      "necesidad_habitual": "Control de presión semanal y retiro de recetas en farmacia"
+    },
+    {
+      "id": "am-02",
+      "nombre": "Don Héctor Paredes",
+      "edad": 78,
+      "condicion_movilidad": "Camina lento y presenta fatiga al cargar bolsas pesadas",
+      "condicion_salud": "Diabetes tipo 2 (requiere colaciones y control de alimentación)",
+      "ultimo_contacto": "2026-12-09",
+      "dias_sin_contacto": 3,
+      "direccion_ref": "Calle Las Acacias #118",
+      "preferencia_contacto": "Llamada telefónica o mensaje de voz",
+      "necesidad_habitual": "Compras de almacén y revisión de grifería de cocina"
+    },
+    {
+      "id": "am-03",
+      "nombre": "Sra. Marta Alarcón",
+      "edad": 84,
+      "condicion_movilidad": "Usa andador dentro de casa; no puede salir los días de lluvia o frío",
+      "condicion_salud": "Artritis severa y sensibilidad respiratoria al frío",
+      "ultimo_contacto": "2026-12-07",
+      "dias_sin_contacto": 5,
+      "direccion_ref": "Pasaje El Roble #15",
+      "preferencia_contacto": "Mensaje claro de WhatsApp para su hija y visita acompañada",
+      "necesidad_habitual": "Acompañamiento, abrigo y compra de medicamentos"
+    },
+    {
+      "id": "am-04",
+      "nombre": "Don Luis Contreras",
+      "edad": 75,
+      "condicion_movilidad": "Autónomo en trayectos cortos, requiere apoyo con trámites digitales",
+      "condicion_salud": "Baja visión leve (prefiere textos grandes y de alto contraste)",
+      "ultimo_contacto": "2026-12-11",
+      "dias_sin_contacto": 1,
+      "direccion_ref": "Avenida Central #205",
+      "preferencia_contacto": "Audio de WhatsApp o texto grande",
+      "necesidad_habitual": "Lectura de boletas, apoyo digital y pan fresco"
+    }
+  ],
+  "comercios": [
+    {
+      "id": "com-01",
+      "nombre": "Panadería La Espiga Dorada",
+      "rubro": "Panadería artesanal",
+      "encargado": "Don Ernesto Tapia",
+      "horario_cierre": "20:00",
+      "distancia_metros": 190,
+      "excedente_habitual": "14 kg de marraquetas, hallullas y queques del día",
+      "direccion_ref": "Avenida Central #150",
+      "destino_sugerido": "Comedor Solidario Villa Esperanza (6 familias)",
+      "telefono": "+56 9 4410 2233"
+    },
+    {
+      "id": "com-02",
+      "nombre": "Verdulería El Huerto de Doña Carmen",
+      "rubro": "Frutas y verduras",
+      "encargado": "Doña Carmen Silva",
+      "horario_cierre": "19:45",
+      "distancia_metros": 260,
+      "excedente_habitual": "3 cajones de tomates, zapallos, manzanas y hojas verdes maduras",
+      "direccion_ref": "Calle Las Acacias #95",
+      "destino_sugerido": "Olla Comunitaria Pasaje El Roble y hogares con adultos mayores",
+      "telefono": "+56 9 5588 1094"
+    },
+    {
+      "id": "com-03",
+      "nombre": "Almacén Don Pepe",
+      "rubro": "Abarrotes y lácteos",
+      "encargado": "José 'Pepe' Navarro",
+      "horario_cierre": "21:00",
+      "distancia_metros": 140,
+      "excedente_habitual": "Yogures, leche y packs de abarrotes próximos a fecha de consumo preferente",
+      "direccion_ref": "Pasaje Los Aromos #10",
+      "destino_sugerido": "Familias con niños en etapa escolar y adultos mayores del sector",
+      "telefono": "+56 9 6732 8890"
+    }
+  ],
+  "solicitudes_activas": [
+    {
+      "id": "sol-01",
+      "pilar": "Cuidado Mayor",
+      "solicitante": "Sra. Marta Alarcón",
+      "descripcion": "Necesita retiro de medicamentos para la artritis en la farmacia y revisión rápida si llueve.",
+      "urgencia": "alta",
+      "estado": "abierta",
+      "creada_en": "2026-12-12T10:30:00"
+    },
+    {
+      "id": "sol-02",
+      "pilar": "Mesa Compartida",
+      "solicitante": "Comedor Solidario Villa Esperanza",
+      "descripcion": "Requiere transporte vecinal antes de las 20:00 para rescatar pan y verduras de cierre.",
+      "urgencia": "media",
+      "estado": "abierta",
+      "creada_en": "2026-12-12T12:15:00"
+    },
+    {
+      "id": "sol-03",
+      "pilar": "Manos del Barrio",
+      "solicitante": "Familia González (Pasaje Los Aromos)",
+      "descripcion": "Llave del lavaplatos con fuga leve y apoyo en matemáticas de 7° básico para el fin de semana.",
+      "urgencia": "media",
+      "estado": "abierta",
+      "creada_en": "2026-12-12T13:40:00"
+    }
+  ],
+  "acciones_coordinadas": []
+}
