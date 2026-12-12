@@ -287,6 +287,31 @@ def _generar_sql_seed(estado: dict[str, Any]) -> str:
             f"{_sql_val(a.get('coordinada_en'))}) ON CONFLICT (id) DO NOTHING;"
         )
 
+    for mm in estado.get("mensajes_match", []):
+        if mm.get("match_id") not in match_ids:
+            continue
+        lines.append(
+            "INSERT INTO mensajes_match (id, match_id, remitente_id, remitente_nombre, "
+            "rol_remitente, texto, creado_en) VALUES ("
+            f"{_sql_val(mm['id'])}, {_sql_val(mm['match_id'])}, "
+            f"{_sql_val(fk(mm.get('remitente_id'), usr_ids))}, {_sql_val(mm.get('remitente_nombre', 'Vecino/a'))}, "
+            f"{_sql_val(mm.get('rol_remitente', 'vecino'))}, {_sql_val(mm.get('texto', ''))}, "
+            f"{_sql_val(mm.get('creado_en'))}) ON CONFLICT (id) DO NOTHING;"
+        )
+
+    for ec in estado.get("emergencia_confirmaciones", []):
+        if ec.get("emergencia_id") not in emg_ids:
+            continue
+        lines.append(
+            "INSERT INTO emergencia_confirmaciones (id, emergencia_id, usuario_id, "
+            "usuario_nombre, lat, lng, distancia_metros, creada_en) VALUES ("
+            f"{_sql_val(ec['id'])}, {_sql_val(ec['emergencia_id'])}, "
+            f"{_sql_val(fk(ec.get('usuario_id'), usr_ids))}, {_sql_val(ec.get('usuario_nombre', 'Vecino/a'))}, "
+            f"{_sql_val(float(ec['lat']))}, {_sql_val(float(ec['lng']))}, "
+            f"{_sql_val(float(ec.get('distancia_metros', 0.0)))}, {_sql_val(ec.get('creada_en'))}"
+            ") ON CONFLICT (id) DO NOTHING;"
+        )
+
     lines.extend(["", "COMMIT;", ""])
     return "\n".join(lines)
 
@@ -304,6 +329,9 @@ def _generar_dynamodb_batch(estado: dict[str, Any]) -> dict[str, Any]:
             _ddb_put_request(o) for o in estado.get("ofertas_alimentos", [])
         ],
         "nexovecinal-matches-prod": [_ddb_put_request(m) for m in estado.get("matches", [])],
+        "nexovecinal-mensajes-prod": [
+            _ddb_put_request(mm) for mm in estado.get("mensajes_match", [])
+        ],
         "nexovecinal-emergencias-prod": [
             _ddb_put_request(e) for e in estado.get("emergencias_activas", [])
         ],
@@ -419,6 +447,8 @@ def exportar_bundle_aws(
         "emergencias": len(estado.get("emergencias_activas", [])),
         "notificaciones": len(estado.get("notificaciones", [])),
         "acciones_coordinadas": len(estado.get("acciones_coordinadas", [])),
+        "mensajes_match": len(estado.get("mensajes_match", [])),
+        "emergencia_confirmaciones": len(estado.get("emergencia_confirmaciones", [])),
     }
 
     manifest = {

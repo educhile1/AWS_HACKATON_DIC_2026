@@ -14,6 +14,19 @@ import { leerEnVozAlta } from '../utils/voz'
 
 const RADIOS = [300, 500, 1000]
 
+function distanciaMetrosExacta(lat1, lng1, lat2, lng2) {
+  if (lat1 == null || lng1 == null || lat2 == null || lng2 == null) return null
+  const R = 6371000
+  const toRad = (deg) => (deg * Math.PI) / 180
+  const dLat = toRad(Number(lat2) - Number(lat1))
+  const dLng = toRad(Number(lng2) - Number(lng1))
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(Number(lat1))) * Math.cos(toRad(Number(lat2))) * Math.sin(dLng / 2) ** 2
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+  return R * c
+}
+
 export default function UberCommunityPage({
   comunidad,
   ofertasAlimentos = [],
@@ -29,8 +42,10 @@ export default function UberCommunityPage({
   onSolicitarAlimento,
   onCrearRequerimiento,
   onResponderMatch,
+  onEnviarMensajeMatch,
   onFinalizarYCalificar,
   onCrearEmergencia,
+  onConfirmarControlEmergencia,
   onResolverEmergencia,
   onReiniciarDemo,
   easyRead,
@@ -66,6 +81,7 @@ export default function UberCommunityPage({
   const matches = comunidad?.matches || []
   const emergencias = comunidad?.emergencias_activas || []
   const notificaciones = comunidad?.notificaciones || []
+  const mensajesMatch = comunidad?.mensajes_match || []
 
   const emergenciasActivas = useMemo(
     () => emergencias.filter((e) => e.estado === 'activa'),
@@ -193,10 +209,12 @@ export default function UberCommunityPage({
       {activeTab === 'en_curso' && (
         <EnCursoTab
           matchesEnCurso={matchesEnCurso}
+          mensajesMatch={mensajesMatch}
           usuarioActual={usuarioActual}
           usuarios={usuarios}
           voluntarios={voluntarios}
           onResponderMatch={handleResponder}
+          onEnviarMensajeMatch={onEnviarMensajeMatch}
           onFinalizarYCalificar={handleCalificar}
           busyMatchId={busyMatchId}
           onIrExplorar={() => setActiveTab('explorar')}
@@ -331,47 +349,91 @@ export default function UberCommunityPage({
         </div>
 
         {/* Banner crítico si hay emergencias activas */}
-        {emergenciasActivas.length > 0 && (
-          <div
-            role="alert"
-            className="pointer-events-auto mx-auto mt-2 max-w-7xl rounded-2xl border-2 border-rose-500 bg-rose-600/95 px-4 py-2.5 text-white shadow-xl backdrop-blur-md"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-extrabold uppercase tracking-wide">
-                  🚨 Alerta Vecinal Activa ({emergenciasActivas[0].etiqueta}) —{' '}
-                  {emergenciasActivas[0].direccion_ref}
-                </p>
-                <p className="truncate text-xs text-rose-50">
-                  {emergenciasActivas[0].protocolo?.resumen || emergenciasActivas[0].descripcion}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  aria-label="Leer alerta en voz alta"
-                  onClick={() =>
-                    leerEnVozAlta(
-                      `Alerta vecinal de ${emergenciasActivas[0].etiqueta} en ${emergenciasActivas[0].direccion_ref}. ${
-                        emergenciasActivas[0].protocolo?.resumen || emergenciasActivas[0].descripcion
-                      }`
-                    )
-                  }
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white/20 text-white hover:bg-white/30"
-                >
-                  <Volume2 className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onResolverEmergencia(emergenciasActivas[0].id)}
-                  className="shrink-0 rounded-xl bg-white px-3 py-1 text-xs font-extrabold text-rose-700 hover:bg-rose-50"
-                >
-                  Controlada
-                </button>
+        {emergenciasActivas.length > 0 && (() => {
+          const emgActiva = emergenciasActivas[0]
+          const distEmg = distanciaMetrosExacta(
+            puntoBusqueda?.lat,
+            puntoBusqueda?.lng,
+            emgActiva.lat,
+            emgActiva.lng
+          )
+          const enRango2m = distEmg !== null && distEmg <= 2.0
+          const totalConfs = emgActiva.total_confirmaciones_cierre || 0
+          return (
+            <div
+              role="alert"
+              className="pointer-events-auto mx-auto mt-2 max-w-7xl rounded-2xl border-2 border-rose-500 bg-rose-600/95 px-4 py-2.5 text-white shadow-xl backdrop-blur-md"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs font-extrabold uppercase tracking-wide">
+                      🚨 Alerta Vecinal Activa ({emgActiva.etiqueta}) — {emgActiva.direccion_ref}
+                    </p>
+                    <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-extrabold">
+                      Confirmaciones ≤ 2 m: {totalConfs}/2
+                    </span>
+                    {distEmg !== null && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                          enRango2m ? 'bg-emerald-400 text-slate-950' : 'bg-amber-300 text-slate-950'
+                        }`}
+                      >
+                        Tu punto: {distEmg.toFixed(1)} m
+                      </span>
+                    )}
+                  </div>
+                  <p className="truncate text-xs text-rose-50">
+                    {emgActiva.protocolo?.resumen || emgActiva.descripcion}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Leer alerta en voz alta"
+                    onClick={() =>
+                      leerEnVozAlta(
+                        `Alerta vecinal de ${emgActiva.etiqueta} en ${emgActiva.direccion_ref}. ${
+                          emgActiva.protocolo?.resumen || emgActiva.descripcion
+                        }`
+                      )
+                    }
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white/20 text-white hover:bg-white/30"
+                  >
+                    <Volume2 className="h-4 w-4" />
+                  </button>
+                  {!enRango2m && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSelectPunto({
+                          lat: emgActiva.lat,
+                          lng: emgActiva.lng,
+                          direccion: emgActiva.direccion_ref,
+                        })
+                      }
+                      className="shrink-0 rounded-xl bg-white/20 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-white/30"
+                    >
+                      📍 Ir al punto (demo)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() =>
+                      onConfirmarControlEmergencia
+                        ? onConfirmarControlEmergencia(emgActiva.id, puntoBusqueda)
+                        : onResolverEmergencia(emgActiva.id)
+                    }
+                    className="shrink-0 rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                  >
+                    Confirmar control (≤ 2 m)
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )
+        })()}
 
         {(notice || error) && (
           <div
@@ -386,33 +448,43 @@ export default function UberCommunityPage({
       </header>
 
       {/* MINI-TARJETA FLOTANTE DE SEGUIMIENTO EN VIVO SOBRE EL MAPA */}
-      {matchDestacado && activeTab !== 'en_curso' && (
-        <div className="pointer-events-auto absolute bottom-36 right-3 z-20 max-w-xs rounded-2xl border border-emerald-400 bg-white/95 p-3 shadow-2xl backdrop-blur-md md:bottom-6 md:right-6">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
-                {matchDestacado.estado === 'aceptado'
-                  ? '● Tu vecino está en camino'
-                  : '⏳ Esperando aceptación'}
-              </p>
-              <p className="truncate text-xs font-extrabold text-slate-900">
-                {matchDestacado.voluntario_nombre} · a {matchDestacado.distancia_metros} m
-              </p>
-              <p className="truncate text-xs text-slate-600">{matchDestacado.titulo}</p>
+      {matchDestacado && activeTab !== 'en_curso' && (() => {
+        const esOfertanteDest = Boolean(
+          usuarioActual &&
+            (matchDestacado.voluntario_id === usuarioActual.id ||
+              (usuarioActual.nombre || '').trim().toLowerCase() ===
+                (matchDestacado.voluntario_nombre || '').trim().toLowerCase())
+        )
+        return (
+          <div className="pointer-events-auto absolute bottom-36 right-3 z-20 max-w-xs rounded-2xl border border-emerald-400 bg-white/95 p-3 shadow-2xl backdrop-blur-md md:bottom-6 md:right-6">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+                  {matchDestacado.estado === 'aceptado'
+                    ? '● En curso / En camino'
+                    : esOfertanteDest
+                      ? '🔔 Solicitud pendiente por aprobar'
+                      : '⏳ Esperando confirmación'}
+                </p>
+                <p className="truncate text-xs font-extrabold text-slate-900">
+                  {matchDestacado.voluntario_nombre} · a {matchDestacado.distancia_metros} m
+                </p>
+                <p className="truncate text-xs text-slate-600">{matchDestacado.titulo}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('en_curso')
+                  if (sheetSize === 'collapsed') setSheetSize('mid')
+                }}
+                className="shrink-0 rounded-xl bg-slate-900 px-3 py-2 text-xs font-extrabold text-white hover:bg-emerald-600"
+              >
+                Ver ruta
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('en_curso')
-                if (sheetSize === 'collapsed') setSheetSize('mid')
-              }}
-              className="shrink-0 rounded-xl bg-slate-900 px-3 py-2 text-xs font-extrabold text-white hover:bg-emerald-600"
-            >
-              Ver ruta
-            </button>
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       <PanelDesktop activeTab={activeTab} onChangeTab={setActiveTab} unreadNotifs={unreadNotifs}>
         {panelBody}

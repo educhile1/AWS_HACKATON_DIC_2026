@@ -322,6 +322,42 @@ class CoordinarAccionRequest(BaseModel):
     canal: str = "WhatsApp"
 
 
+class NuevoMensajeMatchRequest(BaseModel):
+    """Mensaje interno en tiempo real entre participantes de un match."""
+
+    texto: str = Field(..., min_length=1, max_length=500)
+    remitente_nombre: str | None = Field(default=None, max_length=120)
+
+
+class ConfirmarEmergenciaRequest(BaseModel):
+    """Confirmación presencial en terreno (<= 2 m) de que una emergencia está controlada."""
+
+    lat: float = Field(..., ge=-90.0, le=90.0)
+    lng: float = Field(..., ge=-180.0, le=180.0)
+    usuario_nombre: str | None = Field(default=None, max_length=120)
+
+
+def _es_ofertante_o_voluntario_match(
+    match_obj: dict[str, Any],
+    usuario: dict[str, Any] | None,
+    voluntarios: list[dict[str, Any]],
+) -> bool:
+    """Determina si el usuario autenticado es la contraparte ofertante/voluntaria del match."""
+    if not usuario:
+        return False
+    uid = usuario.get("id")
+    m_vol_id = match_obj.get("voluntario_id")
+    if uid and m_vol_id == uid:
+        return True
+    if uid and m_vol_id:
+        vol = next((v for v in voluntarios if v.get("id") == m_vol_id), None)
+        if vol and vol.get("usuario_id") == uid:
+            return True
+    u_nombre = (usuario.get("nombre") or "").strip().lower()
+    m_nombre = (match_obj.get("voluntario_nombre") or "").strip().lower()
+    return bool(u_nombre and m_nombre and u_nombre == m_nombre)
+
+
 def _resolver_coordenadas(lat: float | None, lng: float | None) -> tuple[float, float]:
     """Usa las coordenadas enviadas o el centro configurado del barrio."""
     centro = repo.obtener_centro_barrio()
@@ -456,6 +492,8 @@ def resumen_export_aws() -> dict[str, Any]:
         "emergencias": len(estado.get("emergencias_activas", [])),
         "notificaciones": len(estado.get("notificaciones", [])),
         "acciones_coordinadas": len(estado.get("acciones_coordinadas", [])),
+        "mensajes_match": len(estado.get("mensajes_match", [])),
+        "emergencia_confirmaciones": len(estado.get("emergencia_confirmaciones", [])),
     }
     return {
         "motor_activo": os.getenv("REPO_BACKEND", "sqlite").strip().lower(),
@@ -897,12 +935,23 @@ async def proponer_match(
 async def responder_match(
     match_id: str,
     payload: ResponderMatchRequest,
-    _usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
 ) -> dict[str, Any]:
     """Procesa la aceptación o rechazo de la contraparte; en rechazo reasigna automáticamente."""
     match_actual = repo.obtener_match(match_id)
     if match_actual is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' no encontrado.")
+
+    if usuario_auth is not None and not _es_ofertante_o_voluntario_match(
+        match_actual, usuario_auth, repo.listar_voluntarios()
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"Solo {match_actual.get('voluntario_nombre', 'el voluntario asignado')} "
+                "puede aceptar o rechazar este match."
+            ),
+        )
 
     nuevo_candidato = None
     if payload.decision == "rechazar" and payload.reasignar_automaticamente:
@@ -979,6 +1028,65 @@ async def finalizar_match(
     }
 
 
+@app.get("/api/matches/{match_id}/mensajes")
+def listar_mensajes_match(match_id: str) -> dict[str, Any]:
+    """Lista los mensajes del chat interno de un match (sin exponer teléfonos)."""
+    if repo.obtener_match(match_id) is None:
+        raise HTTPException(status_code=404, detail=f"Match '{match_id}' no encontrado.")
+    return {
+        "match_id": match_id,
+        "mensajes": repo.listar_mensajes_match(match_id),
+    }
+
+
+@app.post("/api/matches/{match_id}/mensajes")
+async def enviar_mensaje_match(
+    match_id: str,
+    payload: NuevoMensajeMatchRequest,
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
+    """Publica un mensaje en el chat interno del match y notifica por WebSocket."""
+    match_actual = repo.obtener_match(match_id)
+    if match_actual is None:
+        raise HTTPException(status_code=404, detail=f"Match '{match_id}' no encontrado.")
+
+    rol_remitente = "vecino"
+    if usuario_auth is not None:
+        if _es_ofertante_o_voluntario_match(match_actual, usuario_auth, repo.listar_voluntarios()):
+            rol_remitente = "entregador"
+        elif usuario_auth.get("id") == match_actual.get("solicitante_id") or (
+            (usuario_auth.get("nombre") or "").strip().lower()
+            == (match_actual.get("destinatario") or "").strip().lower()
+        ):
+            rol_remitente = "receptor"
+
+    remitente_nombre = (
+        usuario_auth["nombre"]
+        if usuario_auth
+        else (payload.remitente_nombre or match_actual.get("destinatario") or "Vecino/a")
+    )
+    msg = repo.registrar_mensaje_match(
+        match_id,
+        {
+            "remitente_id": usuario_auth["id"] if usuario_auth else None,
+            "remitente_nombre": remitente_nombre,
+            "rol_remitente": rol_remitente,
+            "texto": payload.texto,
+        },
+    )
+    await ws_manager.broadcast(
+        "mensaje_match",
+        f"Mensaje de {msg['remitente_nombre']} en «{match_actual['titulo']}»",
+        match_id,
+    )
+    return {
+        "status": "ok",
+        "mensaje_enviado": msg,
+        "mensajes": repo.listar_mensajes_match(match_id),
+        "estado_comunidad": repo.obtener_estado_publico(),
+    }
+
+
 @app.post("/api/calificaciones")
 async def registrar_calificacion(
     payload: NuevaCalificacionRequest,
@@ -1037,6 +1145,7 @@ async def crear_emergencia_general(
     reportado_por = usuario_auth["nombre"] if usuario_auth else (payload.reportado_por.strip() or "Vecino/a del barrio")
     emergencia = repo.registrar_emergencia(
         {
+            "reportado_por_usuario_id": usuario_auth["id"] if usuario_auth else None,
             "tipo": payload.tipo,
             "etiqueta": meta["etiqueta"],
             "titulo": (payload.titulo or meta["titulo_base"]).strip(),
@@ -1066,6 +1175,55 @@ async def crear_emergencia_general(
             f"[ALERTA GENERAL - {meta['etiqueta'].upper()}] {emergencia['titulo']}. "
             f"Ubicación: {emergencia['direccion_ref']}. {emergencia['descripcion']}"
         ),
+        "estado_comunidad": repo.obtener_estado_publico(),
+    }
+
+
+@app.post("/api/emergencias/{emergencia_id}/confirmar-control")
+async def confirmar_control_emergencia(
+    emergencia_id: str,
+    payload: ConfirmarEmergenciaRequest,
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
+    """Confirma que la emergencia está controlada validando distancia <= 2 m en terreno."""
+    datos = {
+        "usuario_id": usuario_auth["id"] if usuario_auth else None,
+        "usuario_nombre": (
+            usuario_auth["nombre"]
+            if usuario_auth
+            else (payload.usuario_nombre or "Vecino/a en terreno")
+        ),
+        "lat": payload.lat,
+        "lng": payload.lng,
+    }
+    try:
+        res = repo.registrar_confirmacion_emergencia(
+            emergencia_id, datos, radio_max_metros=2.0, umbral_cierre=2
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if res["resuelta"]:
+        mensaje = (
+            f"Emergencia «{res['emergencia']['titulo']}» confirmada como controlada "
+            f"en terreno (a {res['distancia_metros']:.2f} m)."
+        )
+        await ws_manager.broadcast("emergencia_resuelta", mensaje, emergencia_id)
+    else:
+        mensaje = (
+            f"Confirmación en terreno registrada a {res['distancia_metros']:.2f} m "
+            f"({res['total_confirmaciones']}/{res['umbral_cierre']} vecinos requeridos para cerrar)."
+        )
+        await ws_manager.broadcast("emergencia_confirmada", mensaje, emergencia_id)
+
+    return {
+        "status": "ok",
+        "mensaje": mensaje,
+        **res,
         "estado_comunidad": repo.obtener_estado_publico(),
     }
 

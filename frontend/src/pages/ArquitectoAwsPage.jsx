@@ -32,6 +32,7 @@ export default function ArquitectoAwsPage({
   onProponerMatch,
   onResponderMatch,
   onCrearEmergencia,
+  onConfirmarControlEmergencia,
   onResolverEmergencia,
   onReiniciarDemo,
   onLogout,
@@ -281,6 +282,7 @@ export default function ArquitectoAwsPage({
           emergencias={emergencias}
           puntoBusqueda={puntoBusqueda}
           onCrearEmergencia={onCrearEmergencia}
+          onConfirmarControlEmergencia={onConfirmarControlEmergencia}
           onResolverEmergencia={onResolverEmergencia}
           loading={loading}
         />

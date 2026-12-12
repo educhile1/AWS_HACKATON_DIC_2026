@@ -2,10 +2,12 @@ import TarjetaSeguimientoVivo from '../TarjetaSeguimientoVivo'
 
 export default function EnCursoTab({
   matchesEnCurso = [],
+  mensajesMatch = [],
   usuarioActual,
   usuarios = [],
   voluntarios = [],
   onResponderMatch,
+  onEnviarMensajeMatch,
   onFinalizarYCalificar,
   busyMatchId,
   onIrExplorar,
@@ -40,10 +42,12 @@ export default function EnCursoTab({
           <TarjetaSeguimientoVivo
             key={m.id}
             match={m}
+            mensajes={mensajesMatch.filter((msg) => msg.match_id === m.id)}
             usuarioActual={usuarioActual}
             usuarios={usuarios}
             voluntarios={voluntarios}
             onResponderMatch={onResponderMatch}
+            onEnviarMensajeMatch={onEnviarMensajeMatch}
             onFinalizarYCalificar={onFinalizarYCalificar}
             busyMatchId={busyMatchId}
           />

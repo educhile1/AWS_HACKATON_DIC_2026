@@ -59,13 +59,13 @@ DEFAULT_CENTRO = {"lat": -33.4465, "lng": -70.6258}
 EARTH_RADIUS_METERS = 6_371_000.0
 
 
-def calcular_distancia_metros(
+def calcular_distancia_metros_exacta(
     lat1: float,
     lng1: float,
     lat2: float,
     lng2: float,
-) -> int:
-    """Calcula la distancia geodésica en metros usando la fórmula de Haversine."""
+) -> float:
+    """Calcula la distancia geodésica exacta en metros usando Haversine (2 decimales)."""
     phi1 = math.radians(lat1)
     phi2 = math.radians(lat2)
     d_phi = math.radians(lat2 - lat1)
@@ -76,7 +76,17 @@ def calcular_distancia_metros(
         + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2.0) ** 2
     )
     c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
-    return int(round(EARTH_RADIUS_METERS * c))
+    return round(EARTH_RADIUS_METERS * c, 2)
+
+
+def calcular_distancia_metros(
+    lat1: float,
+    lng1: float,
+    lat2: float,
+    lng2: float,
+) -> int:
+    """Calcula la distancia geodésica en metros redondeada al entero más cercano."""
+    return int(round(calcular_distancia_metros_exacta(lat1, lng1, lat2, lng2)))
 
 
 class ComunidadRepository:
@@ -114,8 +124,7 @@ class ComunidadRepository:
             usr["email_enmascarado"] = _enmascarar_email(usr.pop("email", ""))
             usr.pop("pin_hash", None)
         for match in estado.get("matches", []):
-            if match.get("estado") not in ("aceptado", "finalizado"):
-                match.pop("voluntario_telefono", None)
+            match.pop("voluntario_telefono", None)
         return estado
 
     def obtener_usuario_por_email(self, email: str) -> dict[str, Any] | None:
@@ -170,12 +179,28 @@ class ComunidadRepository:
         ofertas_alimentos = data.get("ofertas_alimentos", [])
         calificaciones = data.get("calificaciones", [])
         notificaciones = data.get("notificaciones", [])
+        mensajes_match = data.get("mensajes_match", [])
+        emergencia_confirmaciones = data.get("emergencia_confirmaciones", [])
+
+        conf_por_emg: dict[str, list[dict[str, Any]]] = {}
+        for conf in emergencia_confirmaciones:
+            eid = conf.get("emergencia_id")
+            if eid:
+                conf_por_emg.setdefault(eid, []).append(conf)
+
+        emergencias_enriquecidas = []
+        for emg in emergencias:
+            copia_e = dict(emg)
+            confs = conf_por_emg.get(emg.get("id", ""), [])
+            copia_e["confirmaciones_cierre"] = confs
+            copia_e["total_confirmaciones_cierre"] = len(confs)
+            emergencias_enriquecidas.append(copia_e)
 
         solicitudes_abiertas = [s for s in solicitudes if s.get("estado") == "abierta"]
         voluntarios_disponibles = [v for v in voluntarios if v.get("disponible", True)]
         matches_pendientes = [m for m in matches if m.get("estado") == "pendiente_aceptacion"]
         matches_aceptados = [m for m in matches if m.get("estado") == "aceptado"]
-        emergencias_activas = [e for e in emergencias if e.get("estado") == "activa"]
+        emergencias_activas = [e for e in emergencias_enriquecidas if e.get("estado") == "activa"]
         alimentos_disponibles = [
             a for a in ofertas_alimentos if int(a.get("raciones_disponibles", 0)) > 0
         ]
@@ -188,11 +213,13 @@ class ComunidadRepository:
             "solicitudes_activas": solicitudes,
             "acciones_coordinadas": acciones,
             "matches": matches,
-            "emergencias_activas": emergencias,
+            "emergencias_activas": emergencias_enriquecidas,
             "usuarios": usuarios,
             "ofertas_alimentos": ofertas_alimentos,
             "calificaciones": calificaciones,
             "notificaciones": notificaciones,
+            "mensajes_match": mensajes_match,
+            "emergencia_confirmaciones": emergencia_confirmaciones,
             "resumen": {
                 "total_voluntarios": len(voluntarios),
                 "voluntarios_disponibles": len(voluntarios_disponibles),
@@ -814,6 +841,117 @@ class ComunidadRepository:
                 "nuevo_promedio": nuevo_promedio,
             }
 
+    # --- Chat interno del Match y Confirmación de Emergencias ---
+
+    def listar_mensajes_match(self, match_id: str) -> list[dict[str, Any]]:
+        """Lista los mensajes internos de un match en orden cronológico."""
+        with self._lock:
+            mensajes = self._read_db().get("mensajes_match", [])
+        return [m for m in mensajes if m.get("match_id") == match_id]
+
+    def registrar_mensaje_match(self, match_id: str, datos: dict[str, Any]) -> dict[str, Any]:
+        """Guarda un mensaje interno entre participantes de un match sin exponer teléfonos."""
+        texto = (datos.get("texto") or "").strip()
+        if not texto:
+            raise ValueError("El mensaje no puede estar vacío.")
+
+        with self._lock:
+            data = self._read_db()
+            match_obj = next((m for m in data.get("matches", []) if m.get("id") == match_id), None)
+            if match_obj is None:
+                raise KeyError(f"Match '{match_id}' no encontrado.")
+
+            nuevo_msg = {
+                "id": f"msg-{uuid.uuid4().hex[:6]}",
+                "match_id": match_id,
+                "remitente_id": datos.get("remitente_id"),
+                "remitente_nombre": (datos.get("remitente_nombre") or "Vecino/a").strip(),
+                "rol_remitente": datos.get("rol_remitente") or "vecino",
+                "texto": texto,
+                "creado_en": datetime.now().isoformat(timespec="seconds"),
+            }
+            data.setdefault("mensajes_match", []).append(nuevo_msg)
+            self._write_db(data)
+            return nuevo_msg
+
+    def registrar_confirmacion_emergencia(
+        self,
+        emergencia_id: str,
+        datos: dict[str, Any],
+        radio_max_metros: float = 2.0,
+        umbral_cierre: int = 2,
+    ) -> dict[str, Any]:
+        """Valida proximidad <= 2 m al punto de emergencia y registra confirmación comunitaria."""
+        with self._lock:
+            data = self._read_db()
+            emergencias = data.get("emergencias_activas", [])
+            emg = next((e for e in emergencias if e.get("id") == emergencia_id), None)
+            if emg is None:
+                raise KeyError(f"Emergencia '{emergencia_id}' no encontrada.")
+            if emg.get("estado") != "activa":
+                raise ValueError("Esta emergencia ya fue marcada como controlada.")
+
+            lat = float(datos["lat"])
+            lng = float(datos["lng"])
+            dist = calcular_distancia_metros_exacta(
+                float(emg["lat"]), float(emg["lng"]), lat, lng
+            )
+            if dist > radio_max_metros:
+                raise PermissionError(
+                    f"Debes estar a {radio_max_metros:.0f} metros o menos de la emergencia "
+                    f"para confirmar/moderar (estás a {dist:.2f} m)."
+                )
+
+            confirmaciones = data.setdefault("emergencia_confirmaciones", [])
+            usuario_id = datos.get("usuario_id")
+            usuario_nombre = (datos.get("usuario_nombre") or "Vecino/a del barrio").strip()
+            nombre_norm = usuario_nombre.lower()
+
+            duplicada = any(
+                c.get("emergencia_id") == emergencia_id
+                and (
+                    (usuario_id and c.get("usuario_id") == usuario_id)
+                    or (c.get("usuario_nombre") or "").strip().lower() == nombre_norm
+                )
+                for c in confirmaciones
+            )
+            if duplicada:
+                raise ValueError("Ya registraste tu confirmación presencial para esta emergencia.")
+
+            ahora = datetime.now().isoformat(timespec="seconds")
+            nueva_conf = {
+                "id": f"econf-{uuid.uuid4().hex[:6]}",
+                "emergencia_id": emergencia_id,
+                "usuario_id": usuario_id,
+                "usuario_nombre": usuario_nombre,
+                "lat": lat,
+                "lng": lng,
+                "distancia_metros": dist,
+                "creada_en": ahora,
+            }
+            confirmaciones.append(nueva_conf)
+
+            confs_emg = [c for c in confirmaciones if c.get("emergencia_id") == emergencia_id]
+            es_autor = bool(
+                (usuario_id and emg.get("reportado_por_usuario_id") == usuario_id)
+                or (emg.get("reportado_por") or "").strip().lower() == nombre_norm
+            )
+
+            resuelta = len(confs_emg) >= umbral_cierre or es_autor
+            if resuelta:
+                emg["estado"] = "resuelta"
+                emg["resuelta_en"] = ahora
+
+            self._write_db(data)
+            return {
+                "confirmacion": nueva_conf,
+                "emergencia": emg,
+                "resuelta": resuelta,
+                "total_confirmaciones": len(confs_emg),
+                "umbral_cierre": umbral_cierre,
+                "distancia_metros": dist,
+            }
+
     # --- Emergencias y Solicitudes ---
 
     def listar_emergencias(self, solo_activas: bool = True) -> list[dict[str, Any]]:
@@ -834,6 +972,7 @@ class ComunidadRepository:
 
             nueva = {
                 "id": f"emg-{uuid.uuid4().hex[:6]}",
+                "reportado_por_usuario_id": datos_emergencia.get("reportado_por_usuario_id"),
                 "tipo": datos_emergencia.get("tipo", "robo"),
                 "etiqueta": datos_emergencia.get("etiqueta", "Emergencia General"),
                 "titulo": datos_emergencia.get("titulo", "Alerta vecinal inmediata").strip(),

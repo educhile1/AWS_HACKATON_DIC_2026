@@ -5,9 +5,11 @@ import LoginPage from './pages/LoginPage'
 import UberCommunityPage from './pages/UberCommunityPage'
 import {
   API_BASE,
+  confirmarControlEmergencia,
   crearCalificacion,
   crearEmergencia,
   crearRequerimiento,
+  enviarMensajeMatch,
   enviarPedidoLibre,
   getAlimentos,
   getAuthMe,
@@ -555,6 +557,37 @@ export default function App() {
     }
   }
 
+  const handleConfirmarControlEmergencia = async (emergenciaId, coords) => {
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await confirmarControlEmergencia(emergenciaId, {
+        lat: coords?.lat ?? puntoBusqueda.lat,
+        lng: coords?.lng ?? puntoBusqueda.lng,
+        usuario_nombre: usuarioActual?.nombre || 'Vecino/a en terreno',
+      })
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
+      setStatusNotice(res.mensaje)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleEnviarMensajeMatch = async (matchId, texto) => {
+    setError(null)
+    try {
+      const res = await enviarMensajeMatch(matchId, {
+        texto,
+        remitente_nombre: usuarioActual?.nombre || 'Vecino/a',
+      })
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
+    } catch (err) {
+      setError(`No se pudo enviar mensaje: ${err.message}`)
+    }
+  }
+
   const handleReiniciarDemo = async () => {
     if (!window.confirm('¿Restaurar los datos de demostración al estado inicial limpio?')) {
       return
@@ -631,8 +664,10 @@ export default function App() {
                 onSolicitarAlimento={handleSolicitarAlimento}
                 onCrearRequerimiento={handleCrearRequerimiento}
                 onResponderMatch={handleResponderMatch}
+                onEnviarMensajeMatch={handleEnviarMensajeMatch}
                 onFinalizarYCalificar={handleFinalizarYCalificar}
                 onCrearEmergencia={handleCrearEmergencia}
+                onConfirmarControlEmergencia={handleConfirmarControlEmergencia}
                 onResolverEmergencia={handleResolverEmergencia}
                 onReiniciarDemo={handleReiniciarDemo}
                 easyRead={easyRead}
@@ -675,6 +710,7 @@ export default function App() {
                 onProponerMatch={handleProponerMatch}
                 onResponderMatch={handleResponderMatch}
                 onCrearEmergencia={handleCrearEmergencia}
+                onConfirmarControlEmergencia={handleConfirmarControlEmergencia}
                 onResolverEmergencia={handleResolverEmergencia}
                 onReiniciarDemo={handleReiniciarDemo}
                 onLogout={handleLogout}

@@ -224,3 +224,27 @@ CREATE INDEX IF NOT EXISTS idx_ofertas_estado ON ofertas_alimentos(estado);
 CREATE INDEX IF NOT EXISTS idx_matches_estado ON matches(estado);
 CREATE INDEX IF NOT EXISTS idx_emergencias_estado ON emergencias(estado);
 CREATE INDEX IF NOT EXISTS idx_notificaciones_usuario ON notificaciones(usuario_id);
+
+CREATE TABLE IF NOT EXISTS mensajes_match (
+    id TEXT PRIMARY KEY,
+    match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    remitente_id TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+    remitente_nombre TEXT NOT NULL,
+    rol_remitente TEXT NOT NULL DEFAULT 'vecino',
+    texto TEXT NOT NULL,
+    creado_en TEXT
+);
+
+CREATE TABLE IF NOT EXISTS emergencia_confirmaciones (
+    id TEXT PRIMARY KEY,
+    emergencia_id TEXT NOT NULL REFERENCES emergencias(id) ON DELETE CASCADE,
+    usuario_id TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+    usuario_nombre TEXT NOT NULL,
+    lat DOUBLE PRECISION NOT NULL,
+    lng DOUBLE PRECISION NOT NULL,
+    distancia_metros DOUBLE PRECISION NOT NULL,
+    creada_en TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_mensajes_match_id ON mensajes_match(match_id);
+CREATE INDEX IF NOT EXISTS idx_emg_conf_emergencia ON emergencia_confirmaciones(emergencia_id);

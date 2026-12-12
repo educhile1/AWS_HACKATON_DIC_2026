@@ -1,12 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
+  Lock,
   MessageCircle,
   Navigation,
   RefreshCw,
+  Send,
   Star,
   Volume2,
 } from 'lucide-react'
@@ -14,16 +14,19 @@ import { leerEnVozAlta } from '../../utils/voz'
 
 export default function TarjetaSeguimientoVivo({
   match,
+  mensajes = [],
   usuarioActual,
   usuarios = [],
   voluntarios = [],
   onResponderMatch,
+  onEnviarMensajeMatch,
   onFinalizarYCalificar,
   busyMatchId,
 }) {
-  const [copied, setCopied] = useState(false)
+  const [showChat, setShowChat] = useState(false)
+  const [textoChat, setTextoChat] = useState('')
+  const [sendingChat, setSendingChat] = useState(false)
   const [showRating, setShowRating] = useState(false)
-  const [rolEvaluador, setRolEvaluador] = useState('receptor')
   const [estrellas, setEstrellas] = useState(5)
   const [comentario, setComentario] = useState('')
 
@@ -31,16 +34,54 @@ export default function TarjetaSeguimientoVivo({
   const isAccepted = match.estado === 'aceptado'
   const isFinished = match.estado === 'finalizado'
   const isBusy = busyMatchId === match.id
+
+  const inicial = (match.voluntario_nombre || 'V').charAt(0).toUpperCase()
+  const usuarioMatch = usuarios.find(
+    (u) =>
+      (match.voluntario_id && u.id === match.voluntario_id) ||
+      (match.voluntario_nombre &&
+        u.nombre?.toLowerCase() === match.voluntario_nombre.toLowerCase())
+  )
+  const volMatch = voluntarios.find(
+    (v) =>
+      (match.voluntario_id && v.id === match.voluntario_id) ||
+      (match.voluntario_nombre &&
+        v.nombre?.toLowerCase() === match.voluntario_nombre.toLowerCase())
+  )
+  const ratingReal = Number(usuarioMatch?.rating ?? volMatch?.calificacion ?? 5.0).toFixed(1)
+
+  // Diferenciación estricta de rol según el usuario autenticado
+  const uid = usuarioActual?.id
+  const uname = (usuarioActual?.nombre || '').trim().toLowerCase()
+  const esOfertante = Boolean(
+    usuarioActual &&
+      ((uid && match.voluntario_id === uid) ||
+        (uid && volMatch?.usuario_id === uid) ||
+        (uname && (match.voluntario_nombre || '').trim().toLowerCase() === uname))
+  )
+  const esSolicitante = Boolean(
+    usuarioActual &&
+      ((uid && match.solicitante_id === uid) ||
+        (uname && (match.destinatario || '').trim().toLowerCase() === uname))
+  )
+
+  const [rolEvaluador, setRolEvaluador] = useState(esOfertante ? 'entregador' : 'receptor')
+  useEffect(() => {
+    setRolEvaluador(esOfertante ? 'entregador' : 'receptor')
+  }, [esOfertante, uid])
+
   const rolesCalificados = match.roles_calificados || []
   const yaCalificoEsteRol = rolesCalificados.includes(rolEvaluador)
 
-  const handleCopy = async () => {
+  const handleEnviarChat = async (e) => {
+    e.preventDefault()
+    if (!textoChat.trim() || !onEnviarMensajeMatch) return
+    setSendingChat(true)
     try {
-      await navigator.clipboard.writeText(match.mensaje_propuesto || '')
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      setCopied(false)
+      await onEnviarMensajeMatch(match.id, textoChat.trim())
+      setTextoChat('')
+    } finally {
+      setSendingChat(false)
     }
   }
 
@@ -61,29 +102,16 @@ export default function TarjetaSeguimientoVivo({
     setShowRating(false)
   }
 
-  const inicial = (match.voluntario_nombre || 'V').charAt(0).toUpperCase()
-  const usuarioMatch = usuarios.find(
-    (u) =>
-      (match.voluntario_id && u.id === match.voluntario_id) ||
-      (match.voluntario_nombre &&
-        u.nombre?.toLowerCase() === match.voluntario_nombre.toLowerCase())
-  )
-  const volMatch = voluntarios.find(
-    (v) =>
-      (match.voluntario_id && v.id === match.voluntario_id) ||
-      (match.voluntario_nombre &&
-        v.nombre?.toLowerCase() === match.voluntario_nombre.toLowerCase())
-  )
-  const ratingReal = Number(usuarioMatch?.rating ?? volMatch?.calificacion ?? 5.0).toFixed(1)
-
   return (
     <article
       className={`rounded-2xl border bg-white p-4 shadow-sm ${
         isAccepted
           ? 'border-emerald-400 ring-2 ring-emerald-100'
-          : isPending
-            ? 'border-amber-300 ring-1 ring-amber-100'
-            : 'border-slate-200'
+          : isPending && esOfertante
+            ? 'border-amber-400 ring-2 ring-amber-100'
+            : isPending
+              ? 'border-amber-300 ring-1 ring-amber-100'
+              : 'border-slate-200'
       }`}
     >
       {/* Banner estado tipo Uber */}
@@ -92,22 +120,29 @@ export default function TarjetaSeguimientoVivo({
           className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-extrabold ${
             isAccepted
               ? 'bg-emerald-600 text-white'
-              : isPending
-                ? 'bg-amber-100 text-amber-900'
-                : isFinished
-                  ? 'bg-slate-800 text-white'
-                  : 'bg-slate-100 text-slate-700'
+              : isPending && esOfertante
+                ? 'bg-amber-500 text-slate-950'
+                : isPending
+                  ? 'bg-amber-100 text-amber-900'
+                  : isFinished
+                    ? 'bg-slate-800 text-white'
+                    : 'bg-slate-100 text-slate-700'
           }`}
         >
           {isAccepted ? (
             <>
               <Navigation className="h-3 w-3" />
-              Tu vecino está en camino
+              {esOfertante ? 'En curso · Entregando apoyo' : 'Tu vecino está en camino'}
+            </>
+          ) : isPending && esOfertante ? (
+            <>
+              <Clock className="h-3 w-3" />
+              Solicitud por aprobar
             </>
           ) : isPending ? (
             <>
               <Clock className="h-3 w-3" />
-              Esperando aceptación
+              Esperando confirmación
             </>
           ) : isFinished ? (
             <>
@@ -135,7 +170,7 @@ export default function TarjetaSeguimientoVivo({
         </div>
       </div>
 
-      {/* Info del vecino asignado */}
+      {/* Info del vecino asignado + etiqueta de tu rol */}
       <div className="flex items-center gap-3">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-slate-900 text-base font-extrabold text-white">
           {inicial}
@@ -154,70 +189,151 @@ export default function TarjetaSeguimientoVivo({
           <p className="text-xs font-semibold text-emerald-700">
             a {match.distancia_metros} m · Destino: {match.destinatario}
           </p>
+          {(esOfertante || esSolicitante) && (
+            <span className="mt-1 inline-block rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold text-slate-700">
+              Tu rol: {esOfertante ? 'Entregador / Ofertante' : 'Solicitante / Receptor'}
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Controles según estado */}
+      {/* Controles diferenciados según rol en pendiente */}
       {isPending && (
-        <div className="mt-3.5 grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => onResponderMatch(match.id, 'aceptar')}
-            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50"
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            Aceptar Match
-          </button>
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => onResponderMatch(match.id, 'rechazar')}
-            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-          >
-            <RefreshCw className="h-4 w-4" />
-            Reasignar
-          </button>
-        </div>
+        esOfertante ? (
+          <div className="mt-3.5 space-y-2">
+            <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-950">
+              🔔 {match.destinatario} solicitó tu apoyo. ¿Confirmas la entrega o retiro?
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onResponderMatch(match.id, 'aceptar')}
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                Aceptar Match
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onResponderMatch(match.id, 'rechazar')}
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+              >
+                <RefreshCw className="h-4 w-4" />
+                Rechazar / Reasignar
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-3.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-xs text-amber-950">
+            <p className="font-extrabold">
+              ⏳ Esperando confirmación de {match.voluntario_nombre}...
+            </p>
+            <p className="mt-0.5 text-[11px] text-amber-800">
+              Solo el vecino ofertante o voluntario asignado puede aceptar o reasignar esta solicitud.
+            </p>
+          </div>
+        )
       )}
 
-      {(isAccepted || isFinished) && (
+      {/* Botón Chat Privado + Finalizar y Calificar cuando está en curso o aceptado */}
+      {(isAccepted || isFinished || isPending) && (
         <div className="mt-3.5 space-y-2.5">
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={handleCopy}
-              className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100"
+              onClick={() => setShowChat((v) => !v)}
+              className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-extrabold text-sky-900 hover:bg-sky-100"
             >
-              {copied ? <Check className="h-4 w-4" /> : <MessageCircle className="h-4 w-4" />}
-              {copied ? 'WhatsApp copiado' : 'WhatsApp / Mensaje'}
+              <MessageCircle className="h-4 w-4" />
+              Chat Privado ({mensajes.length})
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowRating((v) => !v)}
-              className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-extrabold text-white hover:bg-slate-800"
-            >
-              <Star className="h-4 w-4" />
-              Finalizar y Calificar
-            </button>
+            {(isAccepted || isFinished) && (
+              <button
+                type="button"
+                onClick={() => setShowRating((v) => !v)}
+                className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-extrabold text-white hover:bg-slate-800"
+              >
+                <Star className="h-4 w-4" />
+                Finalizar y Calificar
+              </button>
+            )}
           </div>
 
-          {showRating && (
+          {showChat && (
+            <div className="space-y-2 rounded-xl border border-sky-200 bg-sky-50/50 p-3">
+              <div className="flex items-center justify-between text-[11px] font-bold text-sky-900">
+                <span className="inline-flex items-center gap-1">
+                  <Lock className="h-3 w-3" />
+                  Chat interno en vivo · Teléfonos ocultos
+                </span>
+                <span className="text-sky-700">{mensajes.length} msgs</span>
+              </div>
+
+              <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                {mensajes.length === 0 ? (
+                  <p className="rounded-lg bg-white/80 p-2 text-[11px] text-slate-600">
+                    Escribe un mensaje para coordinar horario o punto exacto sin compartir tu número telefónico.
+                  </p>
+                ) : (
+                  mensajes.map((msg) => {
+                    const esMio =
+                      (uid && msg.remitente_id === uid) ||
+                      (uname && (msg.remitente_nombre || '').trim().toLowerCase() === uname)
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`rounded-xl px-2.5 py-1.5 text-xs ${
+                          esMio
+                            ? 'ml-6 bg-slate-900 text-white'
+                            : 'mr-6 border border-slate-200 bg-white text-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10px] opacity-80">
+                          <span className="font-extrabold">{msg.remitente_nombre}</span>
+                          <span>{msg.creado_en?.slice(11, 16) || ''}</span>
+                        </div>
+                        <p className="mt-0.5 leading-snug">{msg.texto}</p>
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+
+              <form onSubmit={handleEnviarChat} className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={textoChat}
+                  onChange={(e) => setTextoChat(e.target.value)}
+                  placeholder="Ej. Estoy bajando en 3 minutos..."
+                  maxLength={500}
+                  className="min-h-[38px] flex-1 rounded-xl border border-slate-300 bg-white px-3 text-xs focus:border-slate-900 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={sendingChat || !textoChat.trim()}
+                  className="inline-flex min-h-[38px] items-center justify-center rounded-xl bg-slate-900 px-3 text-xs font-extrabold text-white hover:bg-emerald-600 disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            </div>
+          )}
+
+          {(isAccepted || isFinished) && showRating && (
             <form
               onSubmit={handleEnviarCalificacion}
               className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-bold text-slate-700">¿Quién califica?</label>
-                <select
-                  value={rolEvaluador}
-                  onChange={(e) => setRolEvaluador(e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold"
-                >
-                  <option value="receptor">Quien recibió la ayuda</option>
-                  <option value="entregador">Quien entregó la ayuda</option>
-                </select>
+                <label className="text-xs font-bold text-slate-700">Tu rol al calificar</label>
+                <span className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-extrabold text-slate-800">
+                  {rolEvaluador === 'entregador'
+                    ? 'Quien entregó la ayuda'
+                    : 'Quien recibió la ayuda'}
+                </span>
               </div>
 
               <div className="flex items-center gap-1">

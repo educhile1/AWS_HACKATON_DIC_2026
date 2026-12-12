@@ -151,6 +151,17 @@ export function finalizarMatch(matchId) {
   })
 }
 
+export function getMensajesMatch(matchId) {
+  return request(`/api/matches/${matchId}/mensajes`)
+}
+
+export function enviarMensajeMatch(matchId, payload) {
+  return request(`/api/matches/${matchId}/mensajes`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
 export function crearCalificacion(payload) {
   return request('/api/calificaciones', {
     method: 'POST',
@@ -160,6 +171,13 @@ export function crearCalificacion(payload) {
 
 export function crearEmergencia(payload) {
   return request('/api/emergencias', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function confirmarControlEmergencia(emergenciaId, payload) {
+  return request(`/api/emergencias/${emergenciaId}/confirmar-control`, {
     method: 'POST',
     body: JSON.stringify(payload),
   })

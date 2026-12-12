@@ -340,6 +340,33 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                 for r in conn.execute("SELECT * FROM acciones_coordinadas ORDER BY rowid").fetchall()
             ]
 
+            mensajes_match = [
+                {
+                    "id": r["id"],
+                    "match_id": r["match_id"],
+                    "remitente_id": r["remitente_id"],
+                    "remitente_nombre": r["remitente_nombre"],
+                    "rol_remitente": r["rol_remitente"],
+                    "texto": r["texto"],
+                    "creado_en": r["creado_en"],
+                }
+                for r in conn.execute("SELECT * FROM mensajes_match ORDER BY rowid").fetchall()
+            ]
+
+            emergencia_confirmaciones = [
+                {
+                    "id": r["id"],
+                    "emergencia_id": r["emergencia_id"],
+                    "usuario_id": r["usuario_id"],
+                    "usuario_nombre": r["usuario_nombre"],
+                    "lat": float(r["lat"]),
+                    "lng": float(r["lng"]),
+                    "distancia_metros": float(r["distancia_metros"]),
+                    "creada_en": r["creada_en"],
+                }
+                for r in conn.execute("SELECT * FROM emergencia_confirmaciones ORDER BY rowid").fetchall()
+            ]
+
         return {
             "barrio": barrio,
             "voluntarios": voluntarios,
@@ -353,6 +380,8 @@ class ComunidadSQLiteRepository(ComunidadRepository):
             "ofertas_alimentos": ofertas_alimentos,
             "calificaciones": calificaciones,
             "notificaciones": notificaciones,
+            "mensajes_match": mensajes_match,
+            "emergencia_confirmaciones": emergencia_confirmaciones,
         }
 
     def _write_db(self, data: dict[str, Any]) -> None:
@@ -371,6 +400,8 @@ class ComunidadSQLiteRepository(ComunidadRepository):
         emergencias = data.get("emergencias_activas", [])
         notificaciones = data.get("notificaciones", [])
         acciones = data.get("acciones_coordinadas", [])
+        mensajes_match = data.get("mensajes_match", [])
+        emergencia_confirmaciones = data.get("emergencia_confirmaciones", [])
 
         usr_ids = {u["id"] for u in usuarios if u.get("id")}
         vol_ids = {v["id"] for v in voluntarios if v.get("id")}
@@ -386,6 +417,8 @@ class ComunidadSQLiteRepository(ComunidadRepository):
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE;")
             for tbl in (
+                "emergencia_confirmaciones",
+                "mensajes_match",
                 "acciones_coordinadas",
                 "notificaciones",
                 "calificaciones",
@@ -747,6 +780,49 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                     ),
                 )
 
+            for mm in mensajes_match:
+                if mm.get("match_id") not in match_ids:
+                    continue
+                conn.execute(
+                    """
+                    INSERT INTO mensajes_match (
+                        id, match_id, remitente_id, remitente_nombre,
+                        rol_remitente, texto, creado_en
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        mm["id"],
+                        mm["match_id"],
+                        fk(mm.get("remitente_id"), usr_ids),
+                        mm.get("remitente_nombre", "Vecino/a"),
+                        mm.get("rol_remitente", "vecino"),
+                        mm.get("texto", ""),
+                        mm.get("creado_en"),
+                    ),
+                )
+
+            for ec in emergencia_confirmaciones:
+                if ec.get("emergencia_id") not in emg_ids:
+                    continue
+                conn.execute(
+                    """
+                    INSERT INTO emergencia_confirmaciones (
+                        id, emergencia_id, usuario_id, usuario_nombre,
+                        lat, lng, distancia_metros, creada_en
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        ec["id"],
+                        ec["emergencia_id"],
+                        fk(ec.get("usuario_id"), usr_ids),
+                        ec.get("usuario_nombre", "Vecino/a"),
+                        float(ec["lat"]),
+                        float(ec["lng"]),
+                        float(ec.get("distancia_metros", 0.0)),
+                        ec.get("creada_en"),
+                    ),
+                )
+
             conn.commit()
 
     def verificar_integridad_relacional(self) -> dict[str, Any]:
@@ -764,6 +840,8 @@ class ComunidadSQLiteRepository(ComunidadRepository):
             "emergencias",
             "notificaciones",
             "acciones_coordinadas",
+            "mensajes_match",
+            "emergencia_confirmaciones",
         )
         conteos: dict[str, int] = {}
         with self._connect() as conn:

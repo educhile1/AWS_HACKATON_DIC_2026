@@ -1,0 +1,170 @@
+"""Pruebas de roles en match bilateral, chat interno sin teléfonos y confirmación <= 2 m de emergencias."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+import main
+from scripts.export_to_aws import exportar_bundle_aws
+from services.repository_sqlite import ComunidadSQLiteRepository
+
+
+def _login_token(client: TestClient, email: str, pin: str = "1234") -> str:
+    resp = client.post("/api/auth/login", json={"email": email, "pin": pin})
+    assert resp.status_code == 200
+    return resp.json()["token"]
+
+
+def test_roles_match_bilateral_y_chat_interno_sin_telefono(client: TestClient) -> None:
+    """Solo el ofertante/voluntario asignado acepta el match; ambos chatean sin exponer teléfonos."""
+    tok_rosa = _login_token(client, "rosa.morales@barrio.cl")
+    tok_carlos = _login_token(client, "carlos.cocina@barrio.cl")
+
+    # Rosa solicita almuerzo de Carlos (alim-01)
+    r_sol = client.post(
+        "/api/alimentos/alim-01/solicitar",
+        json={"solicitante_id": "usr-01", "solicitante_nombre": "Sra. Rosa Morales"},
+        headers={"Authorization": f"Bearer {tok_rosa}"},
+    )
+    assert r_sol.status_code == 200
+    match_id = r_sol.json()["match"]["id"]
+
+    # Rosa (solicitante) intenta aceptar -> 403
+    r_forb = client.post(
+        f"/api/matches/{match_id}/responder",
+        json={"decision": "aceptar"},
+        headers={"Authorization": f"Bearer {tok_rosa}"},
+    )
+    assert r_forb.status_code == 403
+
+    # Carlos (ofertante asignado) acepta -> 200
+    r_ok = client.post(
+        f"/api/matches/{match_id}/responder",
+        json={"decision": "aceptar"},
+        headers={"Authorization": f"Bearer {tok_carlos}"},
+    )
+    assert r_ok.status_code == 200
+    assert r_ok.json()["match"]["estado"] == "aceptado"
+
+    # Ningún match público expone teléfono
+    estado_pub = client.get("/api/estado-comunidad").json()
+    for m in estado_pub["matches"]:
+        assert "voluntario_telefono" not in m
+
+    # Chat interno bidireccional
+    r_m1 = client.post(
+        f"/api/matches/{match_id}/mensajes",
+        json={"texto": "Hola Carlos, ya salgo al portón"},
+        headers={"Authorization": f"Bearer {tok_rosa}"},
+    )
+    assert r_m1.status_code == 200
+    assert r_m1.json()["mensaje_enviado"]["rol_remitente"] == "receptor"
+
+    r_m2 = client.post(
+        f"/api/matches/{match_id}/mensajes",
+        json={"texto": "Perfecto Sra. Rosa, llego en 2 minutos"},
+        headers={"Authorization": f"Bearer {tok_carlos}"},
+    )
+    assert r_m2.status_code == 200
+    assert r_m2.json()["mensaje_enviado"]["rol_remitente"] == "entregador"
+
+    r_list = client.get(f"/api/matches/{match_id}/mensajes")
+    assert r_list.status_code == 200
+    msgs = r_list.json()["mensajes"]
+    assert len(msgs) == 2
+    assert msgs[0]["remitente_nombre"] == "Sra. Rosa Morales"
+    assert msgs[1]["remitente_nombre"] == "Carlos Riquelme"
+
+
+def test_confirmacion_emergencia_estricta_2_metros(client: TestClient) -> None:
+    """Rechaza si está a > 2 m; cierra la emergencia cuando 2 vecinos distintos confirman <= 2 m."""
+    tok_rosa = _login_token(client, "rosa.morales@barrio.cl")
+    tok_carlos = _login_token(client, "carlos.cocina@barrio.cl")
+
+    # emg-01 está en lat=-33.4469, lng=-70.6261
+    # 1. A ~50 metros -> 403
+    r_lejos = client.post(
+        "/api/emergencias/emg-01/confirmar-control",
+        json={"lat": -33.4473, "lng": -70.6264},
+        headers={"Authorization": f"Bearer {tok_rosa}"},
+    )
+    assert r_lejos.status_code == 403
+    assert "2 metros o menos" in r_lejos.json()["detail"]
+
+    # 2. Rosa confirma a <= 2 m (misma coordenada) -> 1/2, sigue activa
+    r_c1 = client.post(
+        "/api/emergencias/emg-01/confirmar-control",
+        json={"lat": -33.4469, "lng": -70.6261},
+        headers={"Authorization": f"Bearer {tok_rosa}"},
+    )
+    assert r_c1.status_code == 200
+    assert r_c1.json()["resuelta"] is False
+    assert r_c1.json()["total_confirmaciones"] == 1
+    assert r_c1.json()["distancia_metros"] <= 2.0
+
+    # 3. Rosa intenta duplicar confirmación -> 400
+    r_dup = client.post(
+        "/api/emergencias/emg-01/confirmar-control",
+        json={"lat": -33.4469, "lng": -70.6261},
+        headers={"Authorization": f"Bearer {tok_rosa}"},
+    )
+    assert r_dup.status_code == 400
+
+    # 4. Carlos confirma a ~1 metro de distancia -> 2/2, se resuelve
+    r_c2 = client.post(
+        "/api/emergencias/emg-01/confirmar-control",
+        json={"lat": -33.446909, "lng": -70.6261},
+        headers={"Authorization": f"Bearer {tok_carlos}"},
+    )
+    assert r_c2.status_code == 200
+    assert r_c2.json()["resuelta"] is True
+    assert r_c2.json()["total_confirmaciones"] == 2
+    assert r_c2.json()["emergencia"]["estado"] == "resuelta"
+
+
+def test_sqlite_y_export_incluyen_chat_y_confirmaciones(tmp_path: Path, monkeypatch) -> None:
+    """Persiste mensajes_match y emergencia_confirmaciones en SQLite con FK OK y los exporta."""
+    db_file = tmp_path / "chat_emg.db"
+    repo_sql = ComunidadSQLiteRepository(db_path=db_file)
+    monkeypatch.setattr(main, "repo", repo_sql)
+    c = TestClient(main.app)
+
+    tok_rosa = _login_token(c, "rosa.morales@barrio.cl")
+    r_sol = c.post(
+        "/api/alimentos/alim-01/solicitar",
+        json={"solicitante_id": "usr-01", "solicitante_nombre": "Sra. Rosa Morales"},
+        headers={"Authorization": f"Bearer {tok_rosa}"},
+    )
+    match_id = r_sol.json()["match"]["id"]
+    assert (
+        c.post(
+            f"/api/matches/{match_id}/mensajes",
+            json={"texto": "Mensaje persistido en SQLite"},
+            headers={"Authorization": f"Bearer {tok_rosa}"},
+        ).status_code
+        == 200
+    )
+    assert (
+        c.post(
+            "/api/emergencias/emg-01/confirmar-control",
+            json={"lat": -33.4469, "lng": -70.6261},
+            headers={"Authorization": f"Bearer {tok_rosa}"},
+        ).status_code
+        == 200
+    )
+
+    integridad = repo_sql.verificar_integridad_relacional()
+    assert integridad["integridad_fk_ok"] is True
+    assert integridad["tablas"]["mensajes_match"] == 1
+    assert integridad["tablas"]["emergencia_confirmaciones"] == 1
+
+    manifest = exportar_bundle_aws(repo_sql.obtener_estado_completo(), output_dir=tmp_path / "exp")
+    assert manifest["tablas"]["mensajes_match"] == 1
+    assert manifest["tablas"]["emergencia_confirmaciones"] == 1
+    ddb = json.loads(
+        Path(manifest["artefactos"]["dynamodb_batch_write"]).read_text(encoding="utf-8")
+    )
+    assert len(ddb["nexovecinal-mensajes-prod"]) == 1

@@ -25,6 +25,7 @@ export default function EmergenciasBanner({
   emergencias = [],
   puntoBusqueda,
   onCrearEmergencia,
+  onConfirmarControlEmergencia,
   onResolverEmergencia,
   loading,
 }) {
@@ -197,7 +198,7 @@ export default function EmergenciasBanner({
                       {emg.etiqueta}
                     </span>
                     <span className="rounded-md bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold uppercase text-rose-800">
-                      Difusión General · Sin Match
+                      Confirmaciones ≤ 2 m: {emg.total_confirmaciones_cierre || 0}/2
                     </span>
                   </div>
 
@@ -231,11 +232,15 @@ export default function EmergenciasBanner({
                   <button
                     type="button"
                     disabled={loading}
-                    onClick={() => onResolverEmergencia(emg.id)}
+                    onClick={() =>
+                      onConfirmarControlEmergencia
+                        ? onConfirmarControlEmergencia(emg.id, puntoBusqueda)
+                        : onResolverEmergencia(emg.id)
+                    }
                     className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    Marcar Controlada
+                    Confirmar Control (≤ 2 m)
                   </button>
                 </div>
               </div>
