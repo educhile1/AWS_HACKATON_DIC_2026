@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
   NexoVecinal AI - Arquitectura Serverless en AWS
-  (API Gateway + Lambda FastAPI + DynamoDB + S3 + Rekognition + SageMaker + Bedrock)
+  (API Gateway + Lambda FastAPI/Mangum + DynamoDB + S3 + Rekognition + SageMaker + Bedrock)
 
 Parameters:
   EnvironmentName:
@@ -14,6 +14,9 @@ Parameters:
   BedrockModelId:
     Type: String
     Default: anthropic.claude-3-5-sonnet-20240620-v1:0
+  CorsOrigins:
+    Type: String
+    Default: https://nexovecinal.example.com
 
 Globals:
   Function:
@@ -31,6 +34,18 @@ Resources:
           - AllowedHeaders: ['*']
             AllowedMethods: [GET, PUT, POST]
             AllowedOrigins: ['*']
+
+  ComunidadTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'nexovecinal-comunidad-${EnvironmentName}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
 
   UsuariosTable:
     Type: AWS::DynamoDB::Table
@@ -80,6 +95,8 @@ Resources:
         - AttributeName: id
           KeyType: HASH
 
+  # Nota: HttpApi no mantiene conexiones WebSocket persistentes; el frontend activa
+  # polling cada 15s como respaldo automático, o se puede añadir un AWS::ApiGatewayV2::Api WebSocket.
   NexoVecinalApiFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -91,14 +108,16 @@ Resources:
           BEDROCK_MODE: live
           BEDROCK_MODEL_ID: !Ref BedrockModelId
           SAGEMAKER_ENDPOINT_NAME: !Ref SageMakerEndpointName
+          REPO_BACKEND: dynamodb
+          COMUNIDAD_TABLE: !Ref ComunidadTable
           UPLOADS_BUCKET: !Ref AlimentosUploadsBucket
-          USUARIOS_TABLE: !Ref UsuariosTable
-          ALIMENTOS_TABLE: !Ref AlimentosTable
-          MATCHES_TABLE: !Ref MatchesTable
-          EMERGENCIAS_TABLE: !Ref EmergenciasTable
+          CORS_ORIGINS: !Ref CorsOrigins
+          NEXO_REQUIRE_AUTH: 'true'
       Policies:
         - S3CrudPolicy:
             BucketName: !Ref AlimentosUploadsBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ComunidadTable
         - DynamoDBCrudPolicy:
             TableName: !Ref UsuariosTable
         - DynamoDBCrudPolicy:
@@ -129,3 +148,6 @@ Outputs:
   AlimentosBucketName:
     Description: Bucket S3 para fotografías de alimentos comunitarios
     Value: !Ref AlimentosUploadsBucket
+  ComunidadTableName:
+    Description: Tabla DynamoDB principal del repositorio intercambiable
+    Value: !Ref ComunidadTable

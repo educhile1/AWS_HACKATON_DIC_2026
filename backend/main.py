@@ -1,18 +1,31 @@
 """API REST + WebSocket en FastAPI para NexoVecinal AI.
 
-Soporta vista estilo Uber/Uber Eats, tiempo real (`/ws/barrio`), roles duales,
-publicación de alimentos con validación de imágenes (`/uploads/alimentos/`),
-geolocalización Haversine, match bilateral con calificaciones y alertas urgentes.
+Soporta vista estilo Uber/Uber Eats, tiempo real liviano (`/ws/barrio`),
+autenticación ligera por PIN/token (opcional con `NEXO_REQUIRE_AUTH=true`),
+validación estricta de imágenes (sin SVG en subidas), almacenamiento en S3 o
+disco, repositorio intercambiable JSON/DynamoDB y handler Mangum para AWS Lambda.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 import uuid
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Request,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -26,6 +39,13 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from services import get_repository  # noqa: E402
+from services.auth import (  # noqa: E402
+    crear_token,
+    extraer_bearer,
+    verificar_pin,
+    verificar_token,
+)
 from services.bedrock_adapter import (  # noqa: E402
     CATALOGO_EMERGENCIAS,
     buscar_siguiente_voluntario,
@@ -34,32 +54,63 @@ from services.bedrock_adapter import (  # noqa: E402
     generar_protocolo_emergencia,
     interpretar_pedido_libre,
 )
-from services.repository import ComunidadRepository, calcular_distancia_metros  # noqa: E402
+from services.repository import _enmascarar_email, calcular_distancia_metros  # noqa: E402
 from services.sagemaker_adapter import predecir_necesidades_barrio  # noqa: E402
 from services.ws_manager import ConnectionManager  # noqa: E402
+
+DEFAULT_CORS_ORIGINS = (
+    "http://localhost:5173,http://127.0.0.1:5173,"
+    "http://localhost:5174,http://127.0.0.1:5174"
+)
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", DEFAULT_CORS_ORIGINS).split(",")
+    if origin.strip()
+]
 
 app = FastAPI(
     title="NexoVecinal AI API",
     description="API comunitaria de apoyo mutuo: Uber/Uber Eats vecinal + WebSocket + SageMaker + Bedrock.",
-    version="2.1.0",
+    version="2.2.0",
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def security_headers_uploads(request: Request, call_next: Any) -> Any:
+    """Agrega cabeceras seguras a `/uploads/*` para neutralizar ejecución de scripts."""
+    response = await call_next(request)
+    if request.url.path.startswith("/uploads"):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"
+        )
+    return response
+
+
 app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 
-repo = ComunidadRepository()
+repo = get_repository()
 ws_manager = ConnectionManager()
 
 
+def _sanitizar_usuario(usuario: dict[str, Any]) -> dict[str, Any]:
+    """Remueve `pin_hash` y enmascara el correo antes de responder al cliente."""
+    copia = dict(usuario)
+    copia["email_enmascarado"] = _enmascarar_email(copia.pop("email", ""))
+    copia.pop("pin_hash", None)
+    return copia
+
+
 def _validar_imagen_subida(content: bytes, content_type: str | None) -> str:
-    """Valida tamaño <= 5 MB, MIME `image/*` y bytes mágicos; retorna extensión segura."""
+    """Valida tamaño <= 5 MB, MIME `image/*` (sin SVG) y firma mágica real."""
     if len(content) == 0:
         raise HTTPException(status_code=400, detail="El archivo de imagen está vacío.")
     if len(content) > MAX_IMAGE_BYTES:
@@ -69,10 +120,10 @@ def _validar_imagen_subida(content: bytes, content_type: str | None) -> str:
         )
 
     ctype = (content_type or "").lower()
-    if ctype and not ctype.startswith("image/"):
+    if "svg" in ctype or (ctype and not ctype.startswith("image/")):
         raise HTTPException(
             status_code=400,
-            detail="Solo se permiten archivos de imagen válidos (PNG, JPG, WEBP, GIF o SVG).",
+            detail="Solo se permiten imágenes raster válidas (PNG, JPG, WEBP o GIF).",
         )
 
     if content.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -84,14 +135,57 @@ def _validar_imagen_subida(content: bytes, content_type: str | None) -> str:
     if content.startswith(b"RIFF") and content[8:12] == b"WEBP":
         return ".webp"
 
-    head_text = content[:256].lstrip().lower()
-    if head_text.startswith(b"<svg") or b"<svg" in head_text:
-        return ".svg"
-
     raise HTTPException(
         status_code=400,
-        detail="Formato de imagen no válido o corrupto. Usa PNG, JPG, WEBP, GIF o SVG.",
+        detail="Formato de imagen no permitido (no se aceptan SVG ni archivos de texto). Usa PNG, JPG, WEBP o GIF.",
     )
+
+
+def _guardar_imagen(nombre_archivo: str, raw_bytes: bytes, content_type: str | None) -> str:
+    """Guarda en S3 si existe `UPLOADS_BUCKET`; en local escribe en `ALIMENTOS_UPLOADS_DIR`."""
+    bucket = os.getenv("UPLOADS_BUCKET", "").strip()
+    if bucket:
+        import boto3  # noqa: WPS433
+
+        region = os.getenv("AWS_REGION", "us-east-1")
+        key = f"alimentos/{nombre_archivo}"
+        s3 = boto3.client("s3", region_name=region)
+        s3.put_object(
+            Bucket=bucket,
+            Key=key,
+            Body=raw_bytes,
+            ContentType=content_type or "image/jpeg",
+        )
+        return f"https://{bucket}.s3.{region}.amazonaws.com/{key}"
+
+    destino = ALIMENTOS_UPLOADS_DIR / nombre_archivo
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    with destino.open("wb") as buffer:
+        buffer.write(raw_bytes)
+    return f"/uploads/alimentos/{nombre_archivo}"
+
+
+def usuario_autenticado_opcional(
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any] | None:
+    """Valida token Bearer; solo exige login si `NEXO_REQUIRE_AUTH=true`."""
+    token = extraer_bearer(authorization)
+    payload = verificar_token(token)
+    usuario = repo.obtener_usuario(payload["sub"]) if payload and payload.get("sub") else None
+
+    if os.getenv("NEXO_REQUIRE_AUTH", "false").strip().lower() == "true" and usuario is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Autenticación requerida. Inicia sesión con tu correo y PIN.",
+        )
+    return usuario
+
+
+class LoginRequest(BaseModel):
+    """Credenciales ligeras de acceso para vecinos."""
+
+    email: str = Field(..., min_length=4, max_length=160)
+    pin: str = Field(..., min_length=4, max_length=8)
 
 
 class ContextoBarrioRequest(BaseModel):
@@ -136,7 +230,7 @@ class NuevoRequerimientoRequest(BaseModel):
 
 
 class UsuarioPerfilRequest(BaseModel):
-    """Perfil de usuario con roles duales (necesidades + capacidades)."""
+    """Perfil de usuario con roles duales (necesidades + capacidades) y PIN opcional."""
 
     id: str | None = None
     nombre: str = Field(..., min_length=2, max_length=120)
@@ -147,6 +241,7 @@ class UsuarioPerfilRequest(BaseModel):
     lng: float | None = Field(default=None, ge=-180.0, le=180.0)
     necesidades: list[str] = Field(default_factory=list)
     capacidades: list[str] = Field(default_factory=list)
+    pin: str | None = Field(default=None, min_length=4, max_length=8)
 
 
 class SolicitarAlimentoRequest(BaseModel):
@@ -237,13 +332,14 @@ def _resolver_coordenadas(lat: float | None, lng: float | None) -> tuple[float, 
 
 @app.websocket("/ws/barrio")
 async def websocket_barrio(websocket: WebSocket) -> None:
-    """Canal WebSocket en tiempo real para sincronizar alimentos, matches y emergencias."""
+    """Canal WebSocket liviano para sincronizar avisos de cambio en tiempo real."""
     await ws_manager.connect(websocket)
     try:
         await websocket.send_json(
             {
                 "event": "connected",
                 "resumen": "Conectado a NexoVecinal en tiempo real",
+                "entidad_id": None,
             }
         )
         while True:
@@ -272,27 +368,77 @@ def health() -> dict[str, str]:
 
 @app.get("/api/estado-comunidad")
 def obtener_estado_comunidad() -> dict[str, Any]:
-    """Retorna el estado actual completo de la red vecinal."""
-    return repo.obtener_estado_completo()
+    """Retorna el estado público de la red vecinal (sin teléfonos, salud ni PINs)."""
+    return repo.obtener_estado_publico()
+
+
+# --- Autenticación Ligera (PIN + Bearer Token HMAC) ---
+
+
+@app.post("/api/auth/login")
+def login(payload: LoginRequest) -> dict[str, Any]:
+    """Valida correo + PIN y emite un token Bearer firmado."""
+    usuario = repo.obtener_usuario_por_email(payload.email)
+    if usuario is None or not verificar_pin(payload.pin, usuario.get("pin_hash")):
+        raise HTTPException(status_code=401, detail="Correo o PIN incorrecto.")
+
+    token = crear_token(usuario["id"])
+    return {
+        "status": "ok",
+        "token": token,
+        "usuario": _sanitizar_usuario(usuario),
+    }
+
+
+@app.get("/api/auth/me")
+def me(usuario: dict[str, Any] | None = Depends(usuario_autenticado_opcional)) -> dict[str, Any]:
+    """Retorna el usuario autenticado por token Bearer (o `autenticado: false` si no hay token)."""
+    if usuario is None:
+        return {"autenticado": False, "usuario": None}
+    return {"autenticado": True, "usuario": _sanitizar_usuario(usuario)}
+
+
+# --- Reinicio de Demo ---
+
+
+@app.post("/api/demo/reiniciar")
+async def reiniciar_demo() -> dict[str, Any]:
+    """Restaura `comunidad_db.json` desde el seed y elimina imágenes temporales subidas."""
+    repo.reiniciar_demo()
+    for archivo in ALIMENTOS_UPLOADS_DIR.glob("comida-*"):
+        archivo.unlink(missing_ok=True)
+    await ws_manager.broadcast("demo_reiniciada", "Datos de demostración restaurados")
+    return {
+        "status": "ok",
+        "mensaje": "Demo restaurada al estado inicial.",
+        "estado_comunidad": repo.obtener_estado_publico(),
+    }
+
+
+# --- Usuarios y Perfiles Duales ---
 
 
 @app.get("/api/usuarios")
 def listar_usuarios() -> dict[str, Any]:
-    """Lista los perfiles de vecinos registrados."""
-    usuarios = repo.listar_usuarios()
+    """Lista los perfiles públicos de vecinos registrados."""
+    usuarios = [_sanitizar_usuario(u) for u in repo.listar_usuarios()]
     return {"usuarios": usuarios, "total": len(usuarios)}
 
 
 @app.post("/api/usuarios")
 def guardar_usuario(payload: UsuarioPerfilRequest) -> dict[str, Any]:
-    """Crea o actualiza el perfil de un vecino con sus necesidades y capacidades."""
+    """Crea o actualiza el perfil de un vecino y devuelve un token para su sesión."""
     usuario = repo.guardar_usuario(payload.model_dump())
-    estado = repo.obtener_estado_completo()
+    token = crear_token(usuario["id"])
     return {
         "status": "ok",
-        "usuario": usuario,
-        "estado_comunidad": estado,
+        "token": token,
+        "usuario": _sanitizar_usuario(usuario),
+        "estado_comunidad": repo.obtener_estado_publico(),
     }
+
+
+# --- Alimentos estilo Uber Eats ---
 
 
 @app.get("/api/alimentos")
@@ -301,7 +447,7 @@ def listar_alimentos(
     lng: float | None = None,
     radio_metros: int | None = None,
 ) -> dict[str, Any]:
-    """Lista las ofertas de comida disponibles con distancia exacta y tiempo caminando."""
+    """Lista las ofertas de comida disponibles con distancia, vigencia y tiempo caminando."""
     ofertas = repo.listar_ofertas_alimentos(lat=lat, lng=lng, radio_metros=radio_metros)
     return {"ofertas": ofertas, "total": len(ofertas)}
 
@@ -322,9 +468,12 @@ async def publicar_alimento(
     lng: float | None = Form(None),
     radio_notificacion: int = Form(1000),
     imagen: UploadFile | None = File(None),
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
 ) -> dict[str, Any]:
-    """Publica una oferta de comida validando imagen <= 5 MB y notifica a vecinos cercanos."""
+    """Publica una oferta de comida validando imagen raster <= 5 MB y notifica a vecinos cercanos."""
     lat_res, lng_res = _resolver_coordenadas(lat, lng)
+    ofertante_id_res = usuario_auth["id"] if usuario_auth else ofertante_id
+    ofertante_nombre_res = usuario_auth["nombre"] if usuario_auth else ofertante_nombre
 
     imagen_url = (
         "/uploads/alimentos/almuerzo_casero.svg"
@@ -336,10 +485,7 @@ async def publicar_alimento(
         raw_bytes = await imagen.read(MAX_IMAGE_BYTES + 1)
         ext = _validar_imagen_subida(raw_bytes, imagen.content_type)
         nombre_archivo = f"comida-{uuid.uuid4().hex[:8]}{ext}"
-        destino = ALIMENTOS_UPLOADS_DIR / nombre_archivo
-        with destino.open("wb") as buffer:
-            buffer.write(raw_bytes)
-        imagen_url = f"/uploads/alimentos/{nombre_archivo}"
+        imagen_url = _guardar_imagen(nombre_archivo, raw_bytes, imagen.content_type)
 
     oferta = repo.registrar_oferta_alimento(
         {
@@ -351,8 +497,8 @@ async def publicar_alimento(
             "estado_alimento": estado_alimento,
             "disponible_hasta": disponible_hasta,
             "imagen_url": imagen_url,
-            "ofertante_id": ofertante_id,
-            "ofertante_nombre": ofertante_nombre,
+            "ofertante_id": ofertante_id_res,
+            "ofertante_nombre": ofertante_nombre_res,
             "direccion_ref": direccion_ref,
             "lat": lat_res,
             "lng": lng_res,
@@ -362,7 +508,7 @@ async def publicar_alimento(
     usuarios = repo.listar_usuarios()
     vecinos_alimentacion: list[dict[str, Any]] = []
     for u in usuarios:
-        if ofertante_id and u.get("id") == ofertante_id:
+        if ofertante_id_res and u.get("id") == ofertante_id_res:
             continue
         necesidades_norm = [n.lower() for n in u.get("necesidades", [])]
         if any("aliment" in n for n in necesidades_norm):
@@ -388,12 +534,11 @@ async def publicar_alimento(
     )
     notificaciones = generar_notificaciones_alimento(oferta, vecinos_alimentacion, sagemaker_raw)
     repo.registrar_notificaciones(notificaciones)
-    estado = repo.obtener_estado_completo()
 
     await ws_manager.broadcast(
         "alimento_publicado",
         f"Nueva oferta de comida: {oferta['titulo']} ({oferta['ofertante_nombre']})",
-        estado,
+        oferta["id"],
     )
 
     return {
@@ -401,19 +546,26 @@ async def publicar_alimento(
         "oferta": oferta,
         "notificaciones_generadas": notificaciones,
         "sagemaker_raw": sagemaker_raw,
-        "estado_comunidad": estado,
+        "estado_comunidad": repo.obtener_estado_publico(),
     }
 
 
 @app.post("/api/alimentos/{alimento_id}/solicitar")
-async def solicitar_alimento(alimento_id: str, payload: SolicitarAlimentoRequest) -> dict[str, Any]:
-    """Solicita una ración de comida y genera el match bilateral con el ofertante."""
+async def solicitar_alimento(
+    alimento_id: str,
+    payload: SolicitarAlimentoRequest,
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
+    """Solicita una ración de comida vigente y genera el match bilateral con el ofertante."""
     lat_res, lng_res = _resolver_coordenadas(payload.lat, payload.lng)
+    solicitante_id = usuario_auth["id"] if usuario_auth else payload.solicitante_id
+    solicitante_nombre = usuario_auth["nombre"] if usuario_auth else payload.solicitante_nombre.strip()
+
     try:
         resultado = repo.solicitar_alimento(
             alimento_id=alimento_id,
-            solicitante_id=payload.solicitante_id,
-            solicitante_nombre=payload.solicitante_nombre.strip(),
+            solicitante_id=solicitante_id,
+            solicitante_nombre=solicitante_nombre,
             lat=lat_res,
             lng=lng_res,
             direccion_ref=payload.direccion_ref,
@@ -423,20 +575,22 @@ async def solicitar_alimento(alimento_id: str, payload: SolicitarAlimentoRequest
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    estado = repo.obtener_estado_completo()
     mensaje = (
         f"Solicitud enviada a {resultado['oferta']['ofertante_nombre']}. "
         f"Esperando aceptación para coordinar entrega."
     )
-    await ws_manager.broadcast("match_actualizado", mensaje, estado)
+    await ws_manager.broadcast("match_actualizado", mensaje, resultado["match"]["id"])
 
     return {
         "status": "ok",
         "mensaje": mensaje,
         "oferta": resultado["oferta"],
         "match": resultado["match"],
-        "estado_comunidad": estado,
+        "estado_comunidad": repo.obtener_estado_publico(),
     }
+
+
+# --- Simulador ML / Copiloto / Requerimientos ---
 
 
 @app.post("/api/simular-copiloto")
@@ -454,13 +608,18 @@ def simular_copiloto(payload: ContextoBarrioRequest) -> dict[str, Any]:
         radio_metros=payload.radio_metros,
     )
 
+    publico = repo.obtener_estado_publico()
+    ids_vol = {v["id"] for v in estado_filtrado["voluntarios"]}
+    ids_am = {a["id"] for a in estado_filtrado["adultos_mayores"]}
+    ids_com = {c["id"] for c in estado_filtrado["comercios"]}
+
     return {
         "contexto": contexto,
         "filtro_geo": estado_filtrado["filtro_geo"],
         "entidades_en_radio": {
-            "voluntarios": estado_filtrado["voluntarios"],
-            "adultos_mayores": estado_filtrado["adultos_mayores"],
-            "comercios": estado_filtrado["comercios"],
+            "voluntarios": [v for v in publico["voluntarios"] if v["id"] in ids_vol],
+            "adultos_mayores": [a for a in publico["adultos_mayores"] if a["id"] in ids_am],
+            "comercios": [c for c in publico["comercios"] if c["id"] in ids_com],
             "solicitudes_activas": estado_filtrado["solicitudes_activas"],
             "emergencias_activas": estado_filtrado["emergencias_activas"],
         },
@@ -537,43 +696,39 @@ async def procesar_pedido_libre(payload: PedidoLibreRequest) -> dict[str, Any]:
                 }
             )
 
-    estado_actualizado = repo.obtener_estado_completo()
     if emergencia_registrada:
         await ws_manager.broadcast(
             "emergencia_creada",
             f"ALERTA ({emergencia_registrada['etiqueta']}): {emergencia_registrada['titulo']}",
-            estado_actualizado,
+            emergencia_registrada["id"],
         )
     elif solicitud_registrada:
         await ws_manager.broadcast(
             "requerimiento_creado",
             f"Nuevo requerimiento ({solicitud_registrada['pilar']}) en {solicitud_registrada['direccion_ref']}",
-            estado_actualizado,
+            solicitud_registrada["id"],
         )
 
     return {
         **resultado,
         "filtro_geo": estado_filtrado["filtro_geo"],
-        "entidades_en_radio": {
-            "voluntarios": estado_filtrado["voluntarios"],
-            "adultos_mayores": estado_filtrado["adultos_mayores"],
-            "comercios": estado_filtrado["comercios"],
-            "solicitudes_activas": estado_filtrado["solicitudes_activas"],
-            "emergencias_activas": estado_filtrado["emergencias_activas"],
-        },
         "emergencia_registrada": emergencia_registrada,
         "solicitud_registrada": solicitud_registrada,
-        "estado_comunidad": estado_actualizado,
+        "estado_comunidad": repo.obtener_estado_publico(),
     }
 
 
 @app.post("/api/requerimientos")
-async def crear_requerimiento_geolocalizado(payload: NuevoRequerimientoRequest) -> dict[str, Any]:
+async def crear_requerimiento_geolocalizado(
+    payload: NuevoRequerimientoRequest,
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
     """Guarda un nuevo requerimiento con coordenadas y dispara propuesta de match por cercanía."""
+    solicitante = usuario_auth["nombre"] if usuario_auth else payload.solicitante.strip()
     requerimiento = repo.registrar_solicitud(
         {
             "pilar": payload.pilar,
-            "solicitante": payload.solicitante.strip(),
+            "solicitante": solicitante,
             "descripcion": payload.descripcion.strip(),
             "urgencia": payload.urgencia,
             "direccion_ref": payload.direccion_ref.strip() or "Punto marcado en el mapa",
@@ -604,54 +759,58 @@ async def crear_requerimiento_geolocalizado(payload: NuevoRequerimientoRequest) 
         if accion.get("pilar") == payload.pilar:
             accion["solicitud_id"] = requerimiento["id"]
 
-    estado_actualizado = repo.obtener_estado_completo()
     await ws_manager.broadcast(
         "requerimiento_creado",
         f"Nueva solicitud de {requerimiento['pilar']} en {requerimiento['direccion_ref']}",
-        estado_actualizado,
+        requerimiento["id"],
     )
 
     return {
         "status": "ok",
         "requerimiento": requerimiento,
         "filtro_geo": estado_filtrado["filtro_geo"],
-        "entidades_en_radio": {
-            "voluntarios": estado_filtrado["voluntarios"],
-            "adultos_mayores": estado_filtrado["adultos_mayores"],
-            "comercios": estado_filtrado["comercios"],
-            "solicitudes_activas": estado_filtrado["solicitudes_activas"],
-            "emergencias_activas": estado_filtrado["emergencias_activas"],
-        },
         "sagemaker_raw": resultado["sagemaker_raw"],
         "bedrock_plan": resultado["bedrock_plan"],
-        "estado_comunidad": estado_actualizado,
+        "estado_comunidad": repo.obtener_estado_publico(),
     }
+
+
+# --- Matches Bilaterales y Calificaciones Bidireccionales ---
 
 
 @app.get("/api/matches")
 def listar_matches() -> dict[str, Any]:
-    """Lista todos los matches bilaterales del barrio."""
-    matches = repo.listar_matches()
+    """Lista los matches bilaterales del barrio (vista pública)."""
+    matches = repo.obtener_estado_publico().get("matches", [])
     return {"matches": matches, "total": len(matches)}
 
 
 @app.post("/api/matches/proponer")
-async def proponer_match(payload: ProponerMatchRequest) -> dict[str, Any]:
+async def proponer_match(
+    payload: ProponerMatchRequest,
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
     """Crea un match en estado `pendiente_aceptacion` esperando respuesta de la contraparte."""
-    match_creado = repo.crear_match(payload.model_dump())
-    estado = repo.obtener_estado_completo()
+    datos = payload.model_dump()
+    if usuario_auth:
+        datos["solicitante_id"] = usuario_auth["id"]
+    match_creado = repo.crear_match(datos)
     mensaje = f"Propuesta enviada a {match_creado['voluntario_nombre']}. Esperando su aceptación."
-    await ws_manager.broadcast("match_actualizado", mensaje, estado)
+    await ws_manager.broadcast("match_actualizado", mensaje, match_creado["id"])
     return {
         "status": "ok",
         "mensaje": mensaje,
         "match": match_creado,
-        "estado_comunidad": estado,
+        "estado_comunidad": repo.obtener_estado_publico(),
     }
 
 
 @app.post("/api/matches/{match_id}/responder")
-async def responder_match(match_id: str, payload: ResponderMatchRequest) -> dict[str, Any]:
+async def responder_match(
+    match_id: str,
+    payload: ResponderMatchRequest,
+    _usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
     """Procesa la aceptación o rechazo de la contraparte; en rechazo reasigna automáticamente."""
     match_actual = repo.obtener_match(match_id)
     if match_actual is None:
@@ -686,7 +845,6 @@ async def responder_match(match_id: str, payload: ResponderMatchRequest) -> dict
         motivo=payload.motivo,
         nuevo_candidato=nuevo_candidato,
     )
-    estado = repo.obtener_estado_completo()
 
     if payload.decision == "aceptar":
         mensaje = f"Match confirmado: {resultado['match']['voluntario_nombre']} aceptó el apoyo."
@@ -702,52 +860,65 @@ async def responder_match(match_id: str, payload: ResponderMatchRequest) -> dict
             f"voluntarios disponibles dentro de {payload.radio_metros} m."
         )
 
-    await ws_manager.broadcast("match_actualizado", mensaje, estado)
+    await ws_manager.broadcast("match_actualizado", mensaje, match_id)
     return {
         "status": "ok",
         "mensaje": mensaje,
         "match": resultado["match"],
         "match_reasignado": resultado["match_reasignado"],
-        "estado_comunidad": estado,
+        "estado_comunidad": repo.obtener_estado_publico(),
     }
 
 
 @app.post("/api/matches/{match_id}/finalizar")
-async def finalizar_match(match_id: str) -> dict[str, Any]:
+async def finalizar_match(
+    match_id: str,
+    _usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
     """Finaliza un match completado para dar paso a la calificación bidireccional."""
     try:
         match_obj = repo.finalizar_match(match_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    estado = repo.obtener_estado_completo()
     mensaje = "Ayuda finalizada. ¡Ya pueden calificarse mutuamente!"
-    await ws_manager.broadcast("match_actualizado", mensaje, estado)
+    await ws_manager.broadcast("match_actualizado", mensaje, match_id)
     return {
         "status": "ok",
         "mensaje": mensaje,
         "match": match_obj,
-        "estado_comunidad": estado,
+        "estado_comunidad": repo.obtener_estado_publico(),
     }
 
 
 @app.post("/api/calificaciones")
-async def registrar_calificacion(payload: NuevaCalificacionRequest) -> dict[str, Any]:
+async def registrar_calificacion(
+    payload: NuevaCalificacionRequest,
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
     """Registra una calificación bidireccional (1-5 estrellas) y recalcula promedio."""
+    datos = payload.model_dump()
+    if usuario_auth:
+        datos["evaluador_nombre"] = usuario_auth["nombre"]
     try:
-        res = repo.registrar_calificacion(payload.model_dump())
+        res = repo.registrar_calificacion(datos)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    estado = repo.obtener_estado_completo()
+    if res.get("usuario_actualizado"):
+        res["usuario_actualizado"] = _sanitizar_usuario(res["usuario_actualizado"])
+
     mensaje = f"Calificación de {payload.estrellas} estrellas registrada para {payload.evaluado_nombre}."
-    await ws_manager.broadcast("calificacion_creada", mensaje, estado)
+    await ws_manager.broadcast("calificacion_creada", mensaje, res["calificacion"]["id"])
     return {
         "status": "ok",
         "mensaje": mensaje,
         **res,
-        "estado_comunidad": estado,
+        "estado_comunidad": repo.obtener_estado_publico(),
     }
+
+
+# --- Emergencias Generales con Protocolo Bedrock ---
 
 
 @app.get("/api/emergencias")
@@ -758,7 +929,10 @@ def listar_emergencias() -> dict[str, Any]:
 
 
 @app.post("/api/emergencias")
-async def crear_emergencia_general(payload: NuevaEmergenciaRequest) -> dict[str, Any]:
+async def crear_emergencia_general(
+    payload: NuevaEmergenciaRequest,
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
     """Publica emergencia en difusión general con protocolo y adultos mayores en zona."""
     meta = CATALOGO_EMERGENCIAS[payload.tipo]
     lat, lng = _resolver_coordenadas(payload.lat, payload.lng)
@@ -772,13 +946,14 @@ async def crear_emergencia_general(payload: NuevaEmergenciaRequest) -> dict[str,
         mayores_en_zona,
     )
 
+    reportado_por = usuario_auth["nombre"] if usuario_auth else (payload.reportado_por.strip() or "Vecino/a del barrio")
     emergencia = repo.registrar_emergencia(
         {
             "tipo": payload.tipo,
             "etiqueta": meta["etiqueta"],
             "titulo": (payload.titulo or meta["titulo_base"]).strip(),
             "descripcion": payload.descripcion.strip(),
-            "reportado_por": payload.reportado_por.strip() or "Vecino/a del barrio",
+            "reportado_por": reportado_por,
             "direccion_ref": payload.direccion_ref.strip() or "Sector del barrio",
             "lat": lat,
             "lng": lng,
@@ -786,11 +961,10 @@ async def crear_emergencia_general(payload: NuevaEmergenciaRequest) -> dict[str,
             "adultos_mayores_en_zona": protocolo["adultos_mayores_priorizados"],
         }
     )
-    estado = repo.obtener_estado_completo()
     await ws_manager.broadcast(
         "emergencia_creada",
         f"ALERTA ({meta['etiqueta']}): {emergencia['titulo']}",
-        estado,
+        emergencia["id"],
     )
 
     return {
@@ -804,7 +978,7 @@ async def crear_emergencia_general(payload: NuevaEmergenciaRequest) -> dict[str,
             f"[ALERTA GENERAL - {meta['etiqueta'].upper()}] {emergencia['titulo']}. "
             f"Ubicación: {emergencia['direccion_ref']}. {emergencia['descripcion']}"
         ),
-        "estado_comunidad": estado,
+        "estado_comunidad": repo.obtener_estado_publico(),
     }
 
 
@@ -816,14 +990,13 @@ async def resolver_emergencia(emergencia_id: str) -> dict[str, Any]:
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    estado = repo.obtener_estado_completo()
     mensaje = f"Emergencia '{emergencia['titulo']}' marcada como controlada."
-    await ws_manager.broadcast("emergencia_resuelta", mensaje, estado)
+    await ws_manager.broadcast("emergencia_resuelta", mensaje, emergencia_id)
     return {
         "status": "ok",
         "mensaje": mensaje,
         "emergencia": emergencia,
-        "estado_comunidad": estado,
+        "estado_comunidad": repo.obtener_estado_publico(),
     }
 
 
@@ -831,10 +1004,17 @@ async def resolver_emergencia(emergencia_id: str) -> dict[str, Any]:
 def coordinar_accion(payload: CoordinarAccionRequest) -> dict[str, Any]:
     """Marca una acción recomendada como coordinada y actualiza el repositorio."""
     accion = repo.marcar_accion_coordinada(payload.model_dump())
-    estado = repo.obtener_estado_completo()
     return {
         "status": "ok",
         "mensaje": f"Coordinación activada con {accion['voluntario_nombre']}.",
         "accion": accion,
-        "estado_comunidad": estado,
+        "estado_comunidad": repo.obtener_estado_publico(),
     }
+
+
+try:
+    from mangum import Mangum
+
+    handler = Mangum(app, lifespan="off")
+except ImportError:
+    handler = None

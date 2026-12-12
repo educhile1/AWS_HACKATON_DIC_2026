@@ -8,7 +8,9 @@ import {
   Navigation,
   RefreshCw,
   Star,
+  Volume2,
 } from 'lucide-react'
+import { leerEnVozAlta } from '../../utils/voz'
 
 export default function TarjetaSeguimientoVivo({
   match,
@@ -87,14 +89,14 @@ export default function TarjetaSeguimientoVivo({
       {/* Banner estado tipo Uber */}
       <div className="mb-3 flex items-center justify-between gap-2">
         <span
-          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-extrabold ${
             isAccepted
               ? 'bg-emerald-600 text-white'
               : isPending
                 ? 'bg-amber-100 text-amber-900'
                 : isFinished
                   ? 'bg-slate-800 text-white'
-                  : 'bg-slate-100 text-slate-600'
+                  : 'bg-slate-100 text-slate-700'
           }`}
         >
           {isAccepted ? (
@@ -116,7 +118,21 @@ export default function TarjetaSeguimientoVivo({
             'Reasignado / Rechazado'
           )}
         </span>
-        <span className="text-xs font-bold text-slate-500">{match.pilar}</span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            aria-label="Leer estado en voz alta"
+            onClick={() =>
+              leerEnVozAlta(
+                `${match.titulo}. Vecino asignado: ${match.voluntario_nombre}, a ${match.distancia_metros} metros. Estado: ${match.estado.replace('_', ' ')}.`
+              )
+            }
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-slate-900"
+          >
+            <Volume2 className="h-4 w-4" />
+          </button>
+          <span className="text-xs font-bold text-slate-600">{match.pilar}</span>
+        </div>
       </div>
 
       {/* Info del vecino asignado */}
@@ -135,7 +151,7 @@ export default function TarjetaSeguimientoVivo({
             </span>
           </div>
           <p className="truncate text-xs text-slate-600">{match.titulo}</p>
-          <p className="text-[11px] font-semibold text-emerald-700">
+          <p className="text-xs font-semibold text-emerald-700">
             a {match.distancia_metros} m · Destino: {match.destinatario}
           </p>
         </div>
@@ -210,8 +226,9 @@ export default function TarjetaSeguimientoVivo({
                     key={n}
                     type="button"
                     onClick={() => setEstrellas(n)}
-                    className="p-1"
+                    className="p-1 focus-visible:ring-2 focus-visible:ring-slate-900"
                     aria-label={`${n} estrellas`}
+                    aria-pressed={n <= estrellas}
                   >
                     <Star
                       className={`h-6 w-6 ${

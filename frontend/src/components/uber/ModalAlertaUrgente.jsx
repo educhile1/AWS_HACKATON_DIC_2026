@@ -69,8 +69,9 @@ export default function ModalAlertaUrgente({
           </div>
           <button
             type="button"
+            aria-label="Cerrar modal de alerta urgente"
             onClick={onClose}
-            className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-full p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
           >
             <X className="h-5 w-5" />
           </button>

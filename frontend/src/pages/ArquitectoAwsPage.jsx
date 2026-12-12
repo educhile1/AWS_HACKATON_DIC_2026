@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, BarChart3, Code2, Eye, Sparkles } from 'lucide-react'
+import { ArrowLeft, BarChart3, Code2, Eye, RotateCcw, Sparkles } from 'lucide-react'
 import BandejaMatches from '../components/BandejaMatches'
 import BedrockCopilot from '../components/BedrockCopilot'
 import CommunityDirectory from '../components/CommunityDirectory'
@@ -32,6 +32,7 @@ export default function ArquitectoAwsPage({
   onResponderMatch,
   onCrearEmergencia,
   onResolverEmergencia,
+  onReiniciarDemo,
   wsConnected,
   loading,
 }) {
@@ -93,7 +94,16 @@ export default function ArquitectoAwsPage({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={onReiniciarDemo}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Reiniciar Demo
+            </button>
             <button
               type="button"
               onClick={() => setShowPrompt((v) => !v)}
@@ -169,6 +179,11 @@ export default function ArquitectoAwsPage({
                 </div>
               ))}
             </div>
+            <p className="mt-3 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-950">
+              <strong>Transparencia ML:</strong>{' '}
+              {sagemakerRaw?.nota_datos ||
+                'Métricas calculadas sobre un dataset sintético de 2.500 registros generado con reglas conocidas. En producción se reentrena con datos históricos reales en Amazon SageMaker.'}
+            </p>
           </section>
         )}
 

@@ -2,9 +2,12 @@ export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 async function request(path, options = {}) {
   const isFormData = options.body instanceof FormData
+  const token = localStorage.getItem('nexovecinal_token')
+  const authHeader = token ? { Authorization: `Bearer ${token}` } : {}
+
   const headers = isFormData
-    ? { ...(options.headers || {}) }
-    : { 'Content-Type': 'application/json', ...(options.headers || {}) }
+    ? { ...authHeader, ...(options.headers || {}) }
+    : { 'Content-Type': 'application/json', ...authHeader, ...(options.headers || {}) }
 
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
@@ -27,6 +30,19 @@ async function request(path, options = {}) {
 
 export function getEstadoComunidad() {
   return request('/api/estado-comunidad')
+}
+
+export function loginUsuario(email, pin) {
+  return request('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, pin }),
+  })
+}
+
+export function reiniciarDemo() {
+  return request('/api/demo/reiniciar', {
+    method: 'POST',
+  })
 }
 
 export function guardarUsuario(payload) {

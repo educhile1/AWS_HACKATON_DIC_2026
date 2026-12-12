@@ -4,11 +4,16 @@ backend/.venv/
 venv/
 env/
 
-# Artefactos Python
+# Artefactos Python y pytest
 **/__pycache__/
 *.py[cod]
 *$py.class
 *.egg-info/
+.pytest_cache/
+
+# Estado de ejecución local (se restaura desde comunidad_db.seed.json)
+backend/data/comunidad_db.json
+backend/uploads/alimentos/comida-*
 
 # Frontend Node / Vite
 frontend/node_modules/

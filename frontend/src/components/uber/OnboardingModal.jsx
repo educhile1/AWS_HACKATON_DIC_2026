@@ -35,6 +35,7 @@ export default function OnboardingModal({
   const [nombre, setNombre] = useState(usuarioInicial?.nombre || '')
   const [email, setEmail] = useState(usuarioInicial?.email || '')
   const [descripcion, setDescripcion] = useState(usuarioInicial?.descripcion || '')
+  const [pin, setPin] = useState('1234')
   const [direccion, setDireccion] = useState(
     usuarioInicial?.direccion_ref || puntoMapa?.direccion || DIRECCIONES_RAPIDAS[0].label
   )
@@ -64,6 +65,7 @@ export default function OnboardingModal({
       lng: coords.lng,
       necesidades,
       capacidades,
+      pin: pin.trim() || '1234',
     })
   }
 
@@ -87,8 +89,9 @@ export default function OnboardingModal({
           {onClose && (
             <button
               type="button"
+              aria-label="Cerrar modal de perfil"
               onClick={onClose}
-              className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              className="rounded-full p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
             >
               <X className="h-5 w-5" />
             </button>
@@ -133,17 +136,32 @@ export default function OnboardingModal({
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              Descripción breve
-            </label>
-            <input
-              type="text"
-              value={descripcion}
-              onChange={(e) => setDescripcion(e.target.value)}
-              placeholder="Ej: Vivo cerca de la plaza, cocino los fines de semana y tengo auto..."
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-slate-900 focus:outline-none"
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-bold text-slate-700">
+                Descripción breve
+              </label>
+              <input
+                type="text"
+                value={descripcion}
+                onChange={(e) => setDescripcion(e.target.value)}
+                placeholder="Ej: Vivo cerca de la plaza y cocino los fines de semana..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">
+                PIN (4 dígitos)
+              </label>
+              <input
+                type="password"
+                maxLength={8}
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                placeholder="1234"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-mono focus:border-slate-900 focus:outline-none"
+              />
+            </div>
           </div>
 
           <div>

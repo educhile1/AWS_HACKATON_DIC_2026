@@ -6,7 +6,22 @@ $FrontendDir = Join-Path $RootDir "frontend"
 $VenvDir = Join-Path $BackendDir ".venv"
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 
+$ApiPort = if ($env:API_PORT) { [int]$env:API_PORT } else { 8000 }
+$WebPort = if ($env:WEB_PORT) { [int]$env:WEB_PORT } else { 5173 }
+
 Write-Host "=== NexoVecinal AI — Arranque Local (Windows) ===" -ForegroundColor Cyan
+
+# Verificar si los puertos ya están ocupados
+foreach ($Port in @($ApiPort, $WebPort)) {
+    $Busy = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($Busy) {
+        $OwnerPid = $Busy.OwningProcess
+        Write-Host "ERROR: El puerto $Port ya está en uso por el PID $OwnerPid." -ForegroundColor Red
+        Write-Host "Libéralo con: taskkill /F /T /PID $OwnerPid" -ForegroundColor Yellow
+        Write-Host "O usa otros puertos: `$env:API_PORT=8001; `$env:WEB_PORT=5174; .\start_local.ps1" -ForegroundColor Yellow
+        exit 1
+    }
+}
 
 if (-not (Test-Path $VenvPython)) {
     $CandidatePy = "$env:LOCALAPPDATA\Programs\Python\Python311\python.exe"
@@ -40,13 +55,15 @@ if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
     Write-Host "[4/4] Dependencias del frontend listas."
 }
 
-Write-Host "Iniciando FastAPI (puerto 8000) y Vite (puerto 5173)..." -ForegroundColor Green
-$BackendProc = Start-Process -FilePath $VenvPython -ArgumentList "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000" -WorkingDirectory $BackendDir -PassThru
-$FrontendProc = Start-Process -FilePath "npm.cmd" -ArgumentList "run", "dev", "--", "--port", "5173" -WorkingDirectory $FrontendDir -PassThru
+$env:VITE_API_URL = "http://localhost:$ApiPort"
+
+Write-Host "Iniciando FastAPI (puerto $ApiPort) y Vite (puerto $WebPort)..." -ForegroundColor Green
+$BackendProc = Start-Process -FilePath $VenvPython -ArgumentList "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "$ApiPort" -WorkingDirectory $BackendDir -PassThru
+$FrontendProc = Start-Process -FilePath "npm.cmd" -ArgumentList "run", "dev", "--", "--port", "$WebPort", "--host" -WorkingDirectory $FrontendDir -PassThru
 
 Write-Host "NexoVecinal AI activo:"
-Write-Host "  - Frontend: http://localhost:5173"
-Write-Host "  - Backend:  http://localhost:8000/docs"
+Write-Host "  - Frontend: http://localhost:$WebPort"
+Write-Host "  - Backend:  http://localhost:$ApiPort/docs"
 Write-Host "Presiona Ctrl+C para detener ambos procesos."
 
 try {

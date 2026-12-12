@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ESCENARIOS_DEMO } from './data/escenarios'
-import ArquitectoAwsPage from './pages/ArquitectoAwsPage'
 import UberCommunityPage from './pages/UberCommunityPage'
 import {
   API_BASE,
@@ -12,13 +11,18 @@ import {
   getAlimentos,
   getEstadoComunidad,
   guardarUsuario,
+  loginUsuario,
   proponerMatch,
   publicarAlimento,
+  reiniciarDemo,
   resolverEmergencia,
   responderMatch,
   simularCopiloto,
   solicitarAlimento,
 } from './services/api'
+import { emitirPitidoAlerta } from './utils/voz'
+
+const ArquitectoAwsPage = lazy(() => import('./pages/ArquitectoAwsPage'))
 
 const CENTRO_INICIAL = {
   lat: -33.4465,
@@ -32,6 +36,9 @@ function getInitialRadio() {
 }
 
 export default function App() {
+  const location = useLocation()
+  const isArquitecto = location.pathname === '/arquitecto'
+
   const [easyRead, setEasyRead] = useState(
     () => localStorage.getItem('nexovecinal_easy_read') === 'true'
   )
@@ -46,6 +53,8 @@ export default function App() {
   const [ofertasAlimentos, setOfertasAlimentos] = useState([])
   const [usuarioActual, setUsuarioActual] = useState(null)
   const [wsConnected, setWsConnected] = useState(false)
+  const [cargandoInicial, setCargandoInicial] = useState(true)
+  const [backendOnline, setBackendOnline] = useState(true)
   const [statusNotice, setStatusNotice] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -53,6 +62,8 @@ export default function App() {
   const puntoRef = useRef(puntoBusqueda)
   const radioRef = useRef(radioMetros)
   const usuarioRef = useRef(usuarioActual)
+  const simDebounceRef = useRef(null)
+  const refetchDebounceRef = useRef(null)
 
   useEffect(() => {
     puntoRef.current = puntoBusqueda
@@ -82,10 +93,28 @@ export default function App() {
         radio_metros: radio,
       })
       setOfertasAlimentos(res.ofertas || [])
+      setBackendOnline(true)
     } catch {
       // mantiene ofertas previas
     }
   }, [])
+
+  const refrescarEstado = useCallback(async () => {
+    try {
+      const estado = await getEstadoComunidad()
+      setComunidad(estado)
+      setBackendOnline(true)
+      if (usuarioRef.current) {
+        const actualizado = estado.usuarios?.find((u) => u.id === usuarioRef.current.id)
+        if (actualizado) setUsuarioActual(actualizado)
+      }
+      await cargarAlimentos(puntoRef.current, radioRef.current)
+      return estado
+    } catch {
+      setBackendOnline(false)
+      return null
+    }
+  }, [cargarAlimentos])
 
   const ejecutarSimulacion = useCallback(
     async (ctx, scenarioId = null, punto = puntoBusqueda, radio = radioMetros) => {
@@ -102,7 +131,9 @@ export default function App() {
         })
         setSagemakerRaw(data.sagemaker_raw)
         setBedrockPlan(data.bedrock_plan)
+        setBackendOnline(true)
       } catch (err) {
+        setBackendOnline(false)
         setError(`No se pudo conectar con la API (${err.message}).`)
       } finally {
         setLoading(false)
@@ -111,39 +142,58 @@ export default function App() {
     [puntoBusqueda, radioMetros]
   )
 
-  useEffect(() => {
-    async function init() {
-      let puntoInit = CENTRO_INICIAL
-      const radioInit = radioRef.current
-      try {
-        const estado = await getEstadoComunidad()
-        setComunidad(estado)
-        if (estado?.usuarios?.length) {
-          const savedUserId = localStorage.getItem('nexovecinal_user_id')
-          const encontrado = estado.usuarios.find((u) => u.id === savedUserId)
-          setUsuarioActual(encontrado || estado.usuarios[0])
-        }
-        if (estado?.barrio?.centro) {
-          puntoInit = {
-            lat: estado.barrio.centro.lat,
-            lng: estado.barrio.centro.lng,
-            direccion: `Centro ${estado.barrio.nombre || 'Barrio'}`,
-          }
-          setPuntoBusqueda(puntoInit)
-        }
-      } catch {
-        // backend offline
-      }
-      await Promise.all([
-        cargarAlimentos(puntoInit, radioInit),
-        ejecutarSimulacion(ESCENARIOS_DEMO[0].contexto, ESCENARIOS_DEMO[0].id, puntoInit, radioInit),
-      ])
-    }
-    init()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  const programarSimulacionEnArquitecto = useCallback(
+    (ctx, scenarioId, punto, radio) => {
+      if (!isArquitecto) return
+      if (simDebounceRef.current) clearTimeout(simDebounceRef.current)
+      simDebounceRef.current = setTimeout(() => {
+        ejecutarSimulacion(ctx, scenarioId, punto, radio)
+      }, 350)
+    },
+    [isArquitecto, ejecutarSimulacion]
+  )
 
-  // Conexión WebSocket en tiempo real `/ws/barrio` con reconexión automática
+  const inicializarApp = useCallback(async () => {
+    setCargandoInicial(true)
+    let puntoInit = CENTRO_INICIAL
+    const radioInit = radioRef.current
+    try {
+      const estado = await getEstadoComunidad()
+      setComunidad(estado)
+      setBackendOnline(true)
+      if (estado?.usuarios?.length) {
+        const savedUserId = localStorage.getItem('nexovecinal_user_id')
+        const encontrado = estado.usuarios.find((u) => u.id === savedUserId)
+        setUsuarioActual(encontrado || estado.usuarios[0])
+      }
+      if (estado?.barrio?.centro) {
+        puntoInit = {
+          lat: estado.barrio.centro.lat,
+          lng: estado.barrio.centro.lng,
+          direccion: `Centro ${estado.barrio.nombre || 'Barrio'}`,
+        }
+        setPuntoBusqueda(puntoInit)
+      }
+      await cargarAlimentos(puntoInit, radioInit)
+    } catch {
+      setBackendOnline(false)
+    } finally {
+      setCargandoInicial(false)
+    }
+  }, [cargarAlimentos])
+
+  useEffect(() => {
+    inicializarApp()
+  }, [inicializarApp])
+
+  // Al entrar a /arquitecto, ejecutar simulación inicial si aún no hay resultado
+  useEffect(() => {
+    if (isArquitecto && !sagemakerRaw && !loading) {
+      ejecutarSimulacion(contexto, activeScenarioId, puntoBusqueda, radioMetros)
+    }
+  }, [isArquitecto, sagemakerRaw, loading, contexto, activeScenarioId, puntoBusqueda, radioMetros, ejecutarSimulacion])
+
+  // WebSocket liviano `/ws/barrio`: solo recibe {event, resumen, entidad_id} y hace refetch con debounce
   useEffect(() => {
     let ws = null
     let reconnectTimer = null
@@ -160,24 +210,32 @@ export default function App() {
         return
       }
 
-      ws.onopen = () => {
-        setWsConnected(true)
-      }
+      ws.onopen = () => setWsConnected(true)
 
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data)
-          if (msg.estado_comunidad) {
-            setComunidad(msg.estado_comunidad)
-            if (usuarioRef.current) {
-              const actualizado = msg.estado_comunidad.usuarios?.find(
-                (u) => u.id === usuarioRef.current.id
-              )
-              if (actualizado) setUsuarioActual(actualizado)
+          if (!msg.event || msg.event === 'connected') return
+
+          if (refetchDebounceRef.current) clearTimeout(refetchDebounceRef.current)
+          refetchDebounceRef.current = setTimeout(() => {
+            refrescarEstado()
+          }, 150)
+
+          if (msg.event === 'emergencia_creada') {
+            emitirPitidoAlerta()
+            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+              new Notification('NexoVecinal AI — Alerta Urgente', { body: msg.resumen })
             }
-            cargarAlimentos(puntoRef.current, radioRef.current)
+          } else if (
+            msg.event === 'match_actualizado' &&
+            typeof Notification !== 'undefined' &&
+            Notification.permission === 'granted'
+          ) {
+            new Notification('NexoVecinal AI — Actualización de Match', { body: msg.resumen })
           }
-          if (msg.event && msg.event !== 'connected' && msg.resumen) {
+
+          if (msg.resumen) {
             setStatusNotice(`⚡ ${msg.resumen}`)
           }
         } catch {
@@ -192,29 +250,37 @@ export default function App() {
         }
       }
 
-      ws.onerror = () => {
-        setWsConnected(false)
-      }
+      ws.onerror = () => setWsConnected(false)
     }
 
     connect()
     return () => {
       disposed = true
       if (reconnectTimer) clearTimeout(reconnectTimer)
+      if (refetchDebounceRef.current) clearTimeout(refetchDebounceRef.current)
       if (ws) ws.close()
     }
-  }, [cargarAlimentos])
+  }, [refrescarEstado])
+
+  // Polling de respaldo cada 15s cuando el WebSocket no está conectado (ej. HTTP API en AWS Lambda)
+  useEffect(() => {
+    if (wsConnected) return undefined
+    const timer = setInterval(() => {
+      refrescarEstado()
+    }, 15000)
+    return () => clearInterval(timer)
+  }, [wsConnected, refrescarEstado])
 
   const handleChangeRadio = (nuevoRadio) => {
     setRadioMetros(nuevoRadio)
     cargarAlimentos(puntoBusqueda, nuevoRadio)
-    ejecutarSimulacion(contexto, activeScenarioId, puntoBusqueda, nuevoRadio)
+    programarSimulacionEnArquitecto(contexto, activeScenarioId, puntoBusqueda, nuevoRadio)
   }
 
   const handleSelectPunto = (nuevoPunto) => {
     setPuntoBusqueda(nuevoPunto)
     cargarAlimentos(nuevoPunto, radioMetros)
-    ejecutarSimulacion(contexto, activeScenarioId, nuevoPunto, radioMetros)
+    programarSimulacionEnArquitecto(contexto, activeScenarioId, nuevoPunto, radioMetros)
   }
 
   const handleSelectScenario = (escenario) => {
@@ -222,11 +288,35 @@ export default function App() {
     ejecutarSimulacion(escenario.contexto, escenario.id, puntoBusqueda, radioMetros)
   }
 
+  const handleCambiarUsuario = async (usuario) => {
+    setUsuarioActual(usuario)
+    // Demo rápida: intenta login con PIN demo "1234" usando correos semilla conocidos si aplica
+    const emailsDemo = {
+      'usr-01': 'rosa.morales@barrio.cl',
+      'usr-02': 'carlos.cocina@barrio.cl',
+      'usr-03': 'huerto.carmen@barrio.cl',
+      'usr-04': 'matias.oficios@barrio.cl',
+      'usr-05': 'camila.salud@barrio.cl',
+    }
+    const email = emailsDemo[usuario.id]
+    if (email) {
+      try {
+        const res = await loginUsuario(email, '1234')
+        if (res.token) localStorage.setItem('nexovecinal_token', res.token)
+        if (res.usuario) setUsuarioActual(res.usuario)
+      } catch {
+        // continúa en modo demo sin token si fallara
+      }
+    }
+    setStatusNotice(`Sesión cambiada a ${usuario.nombre}`)
+  }
+
   const handleGuardarPerfil = async (datos) => {
     setLoading(true)
     setError(null)
     try {
       const res = await guardarUsuario(datos)
+      if (res.token) localStorage.setItem('nexovecinal_token', res.token)
       setUsuarioActual(res.usuario)
       if (res.estado_comunidad) setComunidad(res.estado_comunidad)
       setStatusNotice(`Perfil de ${res.usuario.nombre} guardado correctamente.`)
@@ -337,7 +427,6 @@ export default function App() {
         titulo: accion.titulo,
         voluntario_id: vol.id,
         voluntario_nombre: vol.nombre,
-        voluntario_telefono: vol.telefono || '',
         solicitante_id: usuarioActual?.id || null,
         destinatario: dest.nombre || 'Vecino/a',
         direccion_ref: dest.ubicacion || 'Barrio',
@@ -419,8 +508,37 @@ export default function App() {
     }
   }
 
+  const handleReiniciarDemo = async () => {
+    if (!window.confirm('¿Restaurar los datos de demostración al estado inicial limpio?')) {
+      return
+    }
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await reiniciarDemo()
+      if (res.estado_comunidad) {
+        setComunidad(res.estado_comunidad)
+        if (res.estado_comunidad.usuarios?.length) {
+          setUsuarioActual(res.estado_comunidad.usuarios[0])
+        }
+      }
+      await cargarAlimentos(puntoBusqueda, radioMetros)
+      setStatusNotice(res.mensaje)
+    } catch (err) {
+      setError(`No se pudo reiniciar la demo: ${err.message}`)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return (
-    <BrowserRouter>
+    <Suspense
+      fallback={
+        <div className="flex h-screen items-center justify-center bg-amber-50 text-sm font-bold text-slate-700">
+          Cargando NexoVecinal AI...
+        </div>
+      }
+    >
       <Routes>
         <Route
           path="/"
@@ -429,10 +547,7 @@ export default function App() {
               comunidad={comunidad}
               ofertasAlimentos={ofertasAlimentos}
               usuarioActual={usuarioActual}
-              onCambiarUsuario={(u) => {
-                setUsuarioActual(u)
-                setStatusNotice(`Sesión cambiada a ${u.nombre}`)
-              }}
+              onCambiarUsuario={handleCambiarUsuario}
               onGuardarPerfil={handleGuardarPerfil}
               puntoBusqueda={puntoBusqueda}
               onSelectPunto={handleSelectPunto}
@@ -445,9 +560,13 @@ export default function App() {
               onFinalizarYCalificar={handleFinalizarYCalificar}
               onCrearEmergencia={handleCrearEmergencia}
               onResolverEmergencia={handleResolverEmergencia}
+              onReiniciarDemo={handleReiniciarDemo}
               easyRead={easyRead}
               onToggleEasyRead={() => setEasyRead((v) => !v)}
               wsConnected={wsConnected}
+              cargandoInicial={cargandoInicial}
+              backendOnline={backendOnline}
+              onReintentar={inicializarApp}
               loading={loading}
               notice={statusNotice}
               error={error}
@@ -479,6 +598,7 @@ export default function App() {
               onResponderMatch={handleResponderMatch}
               onCrearEmergencia={handleCrearEmergencia}
               onResolverEmergencia={handleResolverEmergencia}
+              onReiniciarDemo={handleReiniciarDemo}
               wsConnected={wsConnected}
               loading={loading}
             />
@@ -486,6 +606,6 @@ export default function App() {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </BrowserRouter>
+    </Suspense>
   )
 }

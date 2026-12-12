@@ -1,4 +1,4 @@
-"""Gestor de conexiones WebSocket para actualizaciones en tiempo real del barrio."""
+"""Gestor de conexiones WebSocket liviano para actualizaciones en tiempo real."""
 
 from __future__ import annotations
 
@@ -27,19 +27,18 @@ class ConnectionManager:
         self,
         event: str,
         resumen: str,
-        estado_comunidad: dict[str, Any] | None = None,
+        entidad_id: str | None = None,
     ) -> None:
-        """Difunde un evento JSON a todos los navegadores conectados."""
+        """Difunde un aviso ligero (sin estado completo ni datos privados) a los clientes."""
         if not self._connections:
             return
 
         payload: dict[str, Any] = {
             "event": event,
             "resumen": resumen,
+            "entidad_id": entidad_id,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
-        if estado_comunidad is not None:
-            payload["estado_comunidad"] = estado_comunidad
 
         muertas: list[WebSocket] = []
         for ws in list(self._connections):

@@ -311,33 +311,7 @@
     }
   ],
   "acciones_coordinadas": [],
-  "matches": [
-    {
-      "id": "match-391c0d",
-      "accion_id": "alim-req-alim-02",
-      "alimento_id": "alim-02",
-      "solicitud_id": null,
-      "pilar": "Mesa Compartida",
-      "titulo": "Entrega de alimento: Canasta de Verduras y Zapallo Fresco",
-      "voluntario_id": "usr-03",
-      "voluntario_nombre": "Doña Carmen Silva",
-      "voluntario_telefono": "+56 9 8112 4400",
-      "solicitante_id": "usr-01",
-      "destinatario": "Sra. Rosa Morales",
-      "direccion_ref": "Calle Las Acacias #95",
-      "distancia_metros": 264,
-      "mensaje_propuesto": "Hola Doña Carmen Silva, Sra. Rosa Morales solicitó 1 porción de «Canasta de Verduras y Zapallo Fresco» (a 264 m). ¿Confirmas entrega o retiro?",
-      "lat_origen": -33.4449,
-      "lng_origen": -70.6237,
-      "lat_destino": -33.4465,
-      "lng_destino": -70.6258,
-      "voluntarios_rechazados": [],
-      "estado": "pendiente_aceptacion",
-      "motivo_rechazo": null,
-      "creado_en": "2026-12-12T15:13:08",
-      "respondido_en": null
-    }
-  ],
+  "matches": [],
   "emergencias_activas": [
     {
       "id": "emg-01",
@@ -372,7 +346,8 @@
       "rating": 5.0,
       "total_calificaciones": 8,
       "ayudas_completadas": 8,
-      "avatar_color": "#e11d48"
+      "avatar_color": "#e11d48",
+      "pin_hash": "29300f79df0b139840caaeb03fa555197b35a92ea8149e2618150fb3b2571f7b"
     },
     {
       "id": "usr-02",
@@ -392,7 +367,8 @@
       "rating": 4.9,
       "total_calificaciones": 14,
       "ayudas_completadas": 14,
-      "avatar_color": "#059669"
+      "avatar_color": "#059669",
+      "pin_hash": "29300f79df0b139840caaeb03fa555197b35a92ea8149e2618150fb3b2571f7b"
     },
     {
       "id": "usr-03",
@@ -411,7 +387,8 @@
       "rating": 4.8,
       "total_calificaciones": 19,
       "ayudas_completadas": 19,
-      "avatar_color": "#16a34a"
+      "avatar_color": "#16a34a",
+      "pin_hash": "29300f79df0b139840caaeb03fa555197b35a92ea8149e2618150fb3b2571f7b"
     },
     {
       "id": "usr-04",
@@ -432,7 +409,8 @@
       "rating": 4.9,
       "total_calificaciones": 19,
       "ayudas_completadas": 19,
-      "avatar_color": "#d97706"
+      "avatar_color": "#d97706",
+      "pin_hash": "29300f79df0b139840caaeb03fa555197b35a92ea8149e2618150fb3b2571f7b"
     },
     {
       "id": "usr-05",
@@ -452,7 +430,8 @@
       "rating": 5.0,
       "total_calificaciones": 14,
       "ayudas_completadas": 14,
-      "avatar_color": "#2563eb"
+      "avatar_color": "#2563eb",
+      "pin_hash": "29300f79df0b139840caaeb03fa555197b35a92ea8149e2618150fb3b2571f7b"
     }
   ],
   "ofertas_alimentos": [

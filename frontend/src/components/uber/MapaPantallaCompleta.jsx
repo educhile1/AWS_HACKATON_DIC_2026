@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import L from 'leaflet'
 import {
   Circle,
@@ -11,6 +11,7 @@ import {
   useMap,
   useMapEvents,
 } from 'react-leaflet'
+import MarkerClusterGroup from 'react-leaflet-cluster'
 
 function crearBadgeIcon(texto, bg, border = '#ffffff', pulse = false) {
   const pulseClass = pulse ? 'emergency-pulse-pin' : ''
@@ -146,94 +147,100 @@ export default function MapaPantallaCompleta({
         </Popup>
       </Marker>
 
-      {/* Pines de comida estilo Uber Eats */}
-      {mostrarComida &&
-        ofertasAlimentos.map((oferta) => {
-          if (oferta.lat == null || oferta.lng == null) return null
-          const esGratis = oferta.modalidad === 'gratis'
-          const label = esGratis ? '🍲 GRATIS' : `🍲 $${oferta.precio_simbolico}`
-          const color = esGratis ? '#059669' : '#d97706'
-          return (
+      {/* Pines agrupados (cluster) para evitar superposición en zonas densas */}
+      <MarkerClusterGroup chunkedLoading maxClusterRadius={35}>
+        {mostrarComida &&
+          ofertasAlimentos.map((oferta) => {
+            if (oferta.lat == null || oferta.lng == null) return null
+            const esGratis = oferta.modalidad === 'gratis'
+            const vencida = oferta.vigente === false
+            const label = vencida
+              ? '🍲 Cerrada'
+              : esGratis
+                ? '🍲 GRATIS'
+                : `🍲 $${oferta.precio_simbolico}`
+            const color = vencida ? '#64748b' : esGratis ? '#059669' : '#d97706'
+            return (
+              <Marker
+                key={oferta.id}
+                position={[oferta.lat, oferta.lng]}
+                icon={crearBadgeIcon(label, color)}
+              >
+                <Popup>
+                  <div className="text-xs">
+                    <p className="font-extrabold text-slate-900">{oferta.titulo}</p>
+                    <p className="text-slate-600">
+                      {oferta.ofertante_nombre} · ★ {oferta.ofertante_rating}
+                    </p>
+                    <p className="mt-0.5 font-semibold text-emerald-700">
+                      {vencida
+                        ? 'Retiro finalizado'
+                        : `${oferta.raciones_disponibles} porciones · a ${oferta.distancia_metros ?? 0} m`}
+                    </p>
+                  </div>
+                </Popup>
+              </Marker>
+            )
+          })}
+
+        {mostrarMayores &&
+          adultosMayores.map((am) => (
             <Marker
-              key={oferta.id}
-              position={[oferta.lat, oferta.lng]}
-              icon={crearBadgeIcon(label, color)}
+              key={am.id}
+              position={[am.lat, am.lng]}
+              icon={crearBadgeIcon(`👵 ${am.nombre.split(' ')[1] || am.nombre}`, '#e11d48')}
             >
               <Popup>
                 <div className="text-xs">
-                  <p className="font-extrabold text-slate-900">{oferta.titulo}</p>
-                  <p className="text-slate-600">
-                    {oferta.ofertante_nombre} · ★ {oferta.ofertante_rating}
-                  </p>
-                  <p className="mt-0.5 font-semibold text-emerald-700">
-                    {oferta.raciones_disponibles} porciones · a {oferta.distancia_metros ?? 0} m
-                  </p>
+                  <p className="font-bold text-slate-900">{am.nombre}</p>
+                  <p className="text-slate-600">{am.condicion_movilidad}</p>
+                  <p className="text-slate-500">{am.direccion_ref}</p>
                 </div>
               </Popup>
             </Marker>
-          )
-        })}
+          ))}
 
-      {/* Adultos mayores */}
-      {mostrarMayores &&
-        adultosMayores.map((am) => (
-          <Marker
-            key={am.id}
-            position={[am.lat, am.lng]}
-            icon={crearBadgeIcon(`👵 ${am.nombre.split(' ')[1] || am.nombre}`, '#e11d48')}
-          >
-            <Popup>
-              <div className="text-xs">
-                <p className="font-bold text-slate-900">{am.nombre}</p>
-                <p className="text-slate-600">{am.condicion_movilidad}</p>
-                <p className="text-slate-500">{am.direccion_ref}</p>
-              </div>
-            </Popup>
-          </Marker>
-        ))}
+        {mostrarManos &&
+          voluntarios.map((vol) => (
+            <Marker
+              key={vol.id}
+              position={[vol.lat, vol.lng]}
+              icon={crearBadgeIcon(`🛠️ ${vol.nombre.split(' ')[0]}`, '#2563eb')}
+            >
+              <Popup>
+                <div className="text-xs">
+                  <p className="font-bold text-slate-900">
+                    {vol.nombre} · ★ {vol.calificacion}
+                  </p>
+                  <p className="text-slate-600">{vol.rol}</p>
+                  <p className="text-slate-500">{vol.sector}</p>
+                </div>
+              </Popup>
+            </Marker>
+          ))}
 
-      {/* Voluntarios / Manos del Barrio */}
-      {mostrarManos &&
-        voluntarios.map((vol) => (
-          <Marker
-            key={vol.id}
-            position={[vol.lat, vol.lng]}
-            icon={crearBadgeIcon(`🛠️ ${vol.nombre.split(' ')[0]}`, '#2563eb')}
-          >
-            <Popup>
-              <div className="text-xs">
-                <p className="font-bold text-slate-900">
-                  {vol.nombre} · ★ {vol.calificacion}
-                </p>
-                <p className="text-slate-600">{vol.rol}</p>
-                <p className="text-slate-500">{vol.sector}</p>
-              </div>
-            </Popup>
-          </Marker>
-        ))}
+        {solicitudes
+          .filter((s) => s.estado === 'abierta')
+          .map((sol) => (
+            <Marker
+              key={sol.id}
+              position={[sol.lat, sol.lng]}
+              icon={crearBadgeIcon(`📍 ${sol.pilar.split(' ')[0]}`, '#ea580c')}
+            >
+              <Popup>
+                <div className="text-xs">
+                  <p className="font-bold text-slate-900">{sol.solicitante}</p>
+                  <p className="text-slate-600">{sol.descripcion}</p>
+                  <p className="text-slate-500">{sol.direccion_ref}</p>
+                </div>
+              </Popup>
+            </Marker>
+          ))}
+      </MarkerClusterGroup>
 
-      {/* Solicitudes abiertas */}
-      {solicitudes
-        .filter((s) => s.estado === 'abierta')
-        .map((sol) => (
-          <Marker
-            key={sol.id}
-            position={[sol.lat, sol.lng]}
-            icon={crearBadgeIcon(`📍 ${sol.pilar.split(' ')[0]}`, '#ea580c')}
-          >
-            <Popup>
-              <div className="text-xs">
-                <p className="font-bold text-slate-900">{sol.solicitante}</p>
-                <p className="text-slate-600">{sol.descripcion}</p>
-                <p className="text-slate-500">{sol.direccion_ref}</p>
-              </div>
-            </Popup>
-          </Marker>
-        ))}
-
-      {/* Emergencias con círculo rojo pulsante (500 m) */}
+      {/* Emergencias siempre visibles (fuera del cluster) con círculo rojo pulsante */}
       {emergenciasActivas.map((emg) => (
-        <div key={emg.id}>
+        <Fragment key={emg.id}>
           <Circle
             center={[emg.lat, emg.lng]}
             radius={500}
@@ -256,7 +263,7 @@ export default function MapaPantallaCompleta({
               </div>
             </Popup>
           </Marker>
-        </div>
+        </Fragment>
       ))}
 
       {/* Rutas en vivo estilo Uber + marcador animado para matches aceptados */}
@@ -270,7 +277,7 @@ export default function MapaPantallaCompleta({
         )
 
         return (
-          <div key={m.id}>
+          <Fragment key={m.id}>
             <Polyline
               positions={[
                 [m.lat_origen, m.lng_origen],
@@ -282,7 +289,7 @@ export default function MapaPantallaCompleta({
                 dashArray: aceptado ? undefined : '8 8',
               }}
             >
-              <Tooltip permanent direction="center" className="font-sans text-[11px] font-bold">
+              <Tooltip permanent direction="center" className="font-sans text-xs font-bold">
                 {aceptado ? `En camino · ${metrosRestantes} m` : `Propuesto · ${m.distancia_metros} m`}
               </Tooltip>
             </Polyline>
@@ -292,7 +299,7 @@ export default function MapaPantallaCompleta({
                 icon={crearBadgeIcon(`🚶 ${m.voluntario_nombre?.split(' ')[0] || 'Vecino'}`, '#059669')}
               />
             )}
-          </div>
+          </Fragment>
         )
       })}
     </MapContainer>

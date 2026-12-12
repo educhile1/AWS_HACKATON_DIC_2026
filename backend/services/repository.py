@@ -7,16 +7,54 @@ alimentos, matches bilaterales, emergencias generales y calificaciones.
 
 from __future__ import annotations
 
+import copy
 import json
 import math
+import os
+import re
+import shutil
 import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from services.auth import hash_pin
+
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = BACKEND_DIR / "data" / "comunidad_db.json"
+SEED_DB_PATH = BACKEND_DIR / "data" / "comunidad_db.seed.json"
+
+# Campos que nunca salen en la vista pública (privacidad de vecinos y adultos mayores)
+CAMPOS_PRIVADOS_ADULTOS = ("condicion_salud", "preferencia_contacto")
+
+
+def _enmascarar_email(email: str | None) -> str:
+    """Oculta la parte local de un correo: `rosa@barrio.cl` -> `r***@barrio.cl`."""
+    if not email or "@" not in email:
+        return ""
+    local, dominio = email.split("@", 1)
+    return f"{local[:1]}***@{dominio}"
+
+
+def _hora_actual_minutos() -> int:
+    """Minutos desde medianoche; `NEXO_HORA_DEMO=HH:MM` permite simular la hora en demos."""
+    simulada = os.getenv("NEXO_HORA_DEMO", "").strip()
+    if re.fullmatch(r"\d{1,2}:\d{2}", simulada):
+        h, m = simulada.split(":")
+        return int(h) * 60 + int(m)
+    ahora = datetime.now()
+    return ahora.hour * 60 + ahora.minute
+
+
+def calcular_vigencia(disponible_hasta: str | None) -> tuple[bool, int | None]:
+    """Retorna `(vigente, minutos_restantes)`; `Todo el día` o vacío siempre es vigente."""
+    texto = (disponible_hasta or "").strip()
+    if not re.fullmatch(r"\d{1,2}:\d{2}", texto):
+        return True, None
+    h, m = texto.split(":")
+    restantes = int(h) * 60 + int(m) - _hora_actual_minutos()
+    return restantes > 0, max(restantes, 0)
 DEFAULT_CENTRO = {"lat": -33.4465, "lng": -70.6258}
 EARTH_RADIUS_METERS = 6_371_000.0
 
@@ -44,9 +82,57 @@ def calcular_distancia_metros(
 class ComunidadRepository:
     """Capa de acceso a datos comunitarios sobre JSON local (equivalente a DynamoDB)."""
 
-    def __init__(self, db_path: Path | str | None = None) -> None:
+    def __init__(self, db_path: Path | str | None = None, seed_path: Path | str | None = None) -> None:
         self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
+        self.seed_path = Path(seed_path) if seed_path else SEED_DB_PATH
         self._lock = threading.Lock()
+        self._asegurar_db()
+
+    def _asegurar_db(self) -> None:
+        """Si no existe la base de ejecución, la crea copiando el seed versionado."""
+        if not self.db_path.exists() and self.seed_path.exists():
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.seed_path, self.db_path)
+
+    def reiniciar_demo(self) -> None:
+        """Restaura la base de ejecución desde el seed (reinicio de demo)."""
+        with self._lock:
+            shutil.copyfile(self.seed_path, self.db_path)
+
+    def obtener_estado_publico(self) -> dict[str, Any]:
+        """Estado completo sin datos sensibles: teléfonos, salud, PIN y correos completos."""
+        estado = copy.deepcopy(self.obtener_estado_completo())
+
+        for vol in estado.get("voluntarios", []):
+            vol.pop("telefono", None)
+        for com in estado.get("comercios", []):
+            com.pop("telefono", None)
+        for am in estado.get("adultos_mayores", []):
+            for campo in CAMPOS_PRIVADOS_ADULTOS:
+                am.pop(campo, None)
+        for usr in estado.get("usuarios", []):
+            usr["email_enmascarado"] = _enmascarar_email(usr.pop("email", ""))
+            usr.pop("pin_hash", None)
+        for match in estado.get("matches", []):
+            if match.get("estado") not in ("aceptado", "finalizado"):
+                match.pop("voluntario_telefono", None)
+        return estado
+
+    def obtener_usuario_por_email(self, email: str) -> dict[str, Any] | None:
+        """Busca un usuario por correo (comparación sin distinguir mayúsculas)."""
+        email_norm = (email or "").strip().lower()
+        with self._lock:
+            usuarios = self._read_db().get("usuarios", [])
+        return next((u for u in usuarios if (u.get("email") or "").lower() == email_norm), None)
+
+    def _telefono_voluntario(self, data: dict[str, Any], voluntario_id: str | None, nombre: str | None) -> str:
+        """Obtiene en el servidor el teléfono de un voluntario por id o nombre."""
+        for vol in data.get("voluntarios", []):
+            if (voluntario_id and vol.get("id") == voluntario_id) or (
+                nombre and vol.get("nombre", "").lower() == nombre.lower()
+            ):
+                return vol.get("telefono", "")
+        return ""
 
     def _read_db(self) -> dict[str, Any]:
         with self.db_path.open("r", encoding="utf-8") as fh:
@@ -239,6 +325,8 @@ class ComunidadRepository:
                 existente["lng"] = lng
                 existente["necesidades"] = list(datos.get("necesidades") or [])
                 existente["capacidades"] = list(datos.get("capacidades") or [])
+                if datos.get("pin"):
+                    existente["pin_hash"] = hash_pin(str(datos["pin"]))
                 usuario_res = existente
             else:
                 usuario_res = {
@@ -255,6 +343,7 @@ class ComunidadRepository:
                     "total_calificaciones": 0,
                     "ayudas_completadas": 0,
                     "avatar_color": "#0284c7",
+                    "pin_hash": hash_pin(str(datos.get("pin") or "1234")),
                 }
                 usuarios.insert(0, usuario_res)
 
@@ -292,6 +381,9 @@ class ComunidadRepository:
                 copia["ofertante_rating"] = ofertante.get("rating", copia.get("ofertante_rating", 5.0))
             copia["distancia_metros"] = dist
             copia["minutos_caminando"] = max(1, int(round(dist / 80.0)))
+            vigente, restantes = calcular_vigencia(copia.get("disponible_hasta"))
+            copia["vigente"] = vigente
+            copia["minutos_restantes"] = restantes
             resultado.append(copia)
 
         resultado.sort(key=lambda item: (item["raciones_disponibles"] <= 0, item["distancia_metros"]))
@@ -357,6 +449,8 @@ class ComunidadRepository:
                 raise KeyError(f"Oferta de alimento '{alimento_id}' no encontrada.")
             if int(oferta.get("raciones_disponibles", 0)) <= 0:
                 raise ValueError("Esta oferta ya no tiene raciones disponibles.")
+            if not calcular_vigencia(oferta.get("disponible_hasta"))[0]:
+                raise ValueError("El horario de retiro de esta oferta ya finalizó.")
 
             oferta["raciones_disponibles"] = int(oferta["raciones_disponibles"]) - 1
             if oferta["raciones_disponibles"] <= 0:
@@ -379,7 +473,9 @@ class ComunidadRepository:
                 "titulo": f"Entrega de alimento: {oferta['titulo']}",
                 "voluntario_id": oferta.get("ofertante_id"),
                 "voluntario_nombre": oferta.get("ofertante_nombre", "Vecino ofertante"),
-                "voluntario_telefono": "+56 9 8112 4400",
+                "voluntario_telefono": self._telefono_voluntario(
+                    data, oferta.get("ofertante_id"), oferta.get("ofertante_nombre")
+                ),
                 "solicitante_id": solicitante_id,
                 "destinatario": solicitante_nombre,
                 "direccion_ref": oferta.get("direccion_ref", direccion_ref),
@@ -473,7 +569,10 @@ class ComunidadRepository:
                 "titulo": datos_match.get("titulo", "Match vecinal"),
                 "voluntario_id": datos_match.get("voluntario_id"),
                 "voluntario_nombre": datos_match.get("voluntario_nombre", "Voluntario asignado"),
-                "voluntario_telefono": datos_match.get("voluntario_telefono", ""),
+                "voluntario_telefono": self._telefono_voluntario(
+                    data, datos_match.get("voluntario_id"), datos_match.get("voluntario_nombre")
+                )
+                or datos_match.get("voluntario_telefono", ""),
                 "solicitante_id": datos_match.get("solicitante_id"),
                 "destinatario": datos_match.get("destinatario", "Vecino/a del barrio"),
                 "direccion_ref": datos_match.get("direccion_ref", "Barrio"),
