@@ -130,7 +130,7 @@
       "disponibilidad": "Mañanas y horario de cierre comercial",
       "disponible": true,
       "distancia_metros": 236,
-      "lat": -33.4450,
+      "lat": -33.445,
       "lng": -70.6276,
       "recursos": [
         "bolsas_reutilizables",
@@ -222,7 +222,7 @@
       "ultimo_contacto": "2026-12-11",
       "dias_sin_contacto": 1,
       "direccion_ref": "Avenida Central #205",
-      "lat": -33.4430,
+      "lat": -33.443,
       "lng": -70.6231,
       "preferencia_contacto": "Audio de WhatsApp o texto grande",
       "necesidad_habitual": "Lectura de boletas, apoyo digital y pan fresco"
@@ -265,7 +265,7 @@
       "horario_cierre": "21:00",
       "distancia_metros": 438,
       "lat": -33.4494,
-      "lng": -70.6290,
+      "lng": -70.629,
       "excedente_habitual": "Yogures, leche y packs de abarrotes próximos a fecha de consumo preferente",
       "direccion_ref": "Pasaje Los Aromos #10",
       "destino_sugerido": "Familias con niños en etapa escolar y adultos mayores del sector",
@@ -311,7 +311,33 @@
     }
   ],
   "acciones_coordinadas": [],
-  "matches": [],
+  "matches": [
+    {
+      "id": "match-391c0d",
+      "accion_id": "alim-req-alim-02",
+      "alimento_id": "alim-02",
+      "solicitud_id": null,
+      "pilar": "Mesa Compartida",
+      "titulo": "Entrega de alimento: Canasta de Verduras y Zapallo Fresco",
+      "voluntario_id": "usr-03",
+      "voluntario_nombre": "Doña Carmen Silva",
+      "voluntario_telefono": "+56 9 8112 4400",
+      "solicitante_id": "usr-01",
+      "destinatario": "Sra. Rosa Morales",
+      "direccion_ref": "Calle Las Acacias #95",
+      "distancia_metros": 264,
+      "mensaje_propuesto": "Hola Doña Carmen Silva, Sra. Rosa Morales solicitó 1 porción de «Canasta de Verduras y Zapallo Fresco» (a 264 m). ¿Confirmas entrega o retiro?",
+      "lat_origen": -33.4449,
+      "lng_origen": -70.6237,
+      "lat_destino": -33.4465,
+      "lng_destino": -70.6258,
+      "voluntarios_rechazados": [],
+      "estado": "pendiente_aceptacion",
+      "motivo_rechazo": null,
+      "creado_en": "2026-12-12T15:13:08",
+      "respondido_en": null
+    }
+  ],
   "emergencias_activas": [
     {
       "id": "emg-01",
@@ -446,6 +472,7 @@
       "direccion_ref": "Avenida Italia #1310",
       "lat": -33.4474,
       "lng": -70.6253,
+      "disponible_hasta": "20:30",
       "estado": "disponible",
       "creada_en": "2026-12-12T14:20:00"
     },
@@ -465,6 +492,7 @@
       "direccion_ref": "Calle Las Acacias #95",
       "lat": -33.4449,
       "lng": -70.6237,
+      "disponible_hasta": "20:00",
       "estado": "disponible",
       "creada_en": "2026-12-12T14:35:00"
     }

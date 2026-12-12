@@ -36,9 +36,14 @@ export default function TarjetaAlimento({ oferta, onSolicitar, requestingId }) {
           </span>
         </div>
 
-        {/* Raciones disponibles */}
-        <div className="absolute bottom-2.5 right-2.5 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-extrabold text-slate-900 shadow">
-          {agotada ? 'Agotada' : `${oferta.raciones_disponibles} porciones disp.`}
+        {/* Raciones disponibles + vigencia */}
+        <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2">
+          <span className="rounded-full bg-slate-900/85 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-sm">
+            Retiro hasta {oferta.disponible_hasta || '20:30'}
+          </span>
+          <span className="rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-extrabold text-slate-900 shadow">
+            {agotada ? 'Agotada' : `${oferta.raciones_disponibles} porciones disp.`}
+          </span>
         </div>
       </div>
 

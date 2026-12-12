@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import L from 'leaflet'
 import {
   Circle,
@@ -85,6 +85,19 @@ export default function MapaPantallaCompleta({
       m.lat_destino != null &&
       m.lng_destino != null
   )
+  const hayEnCamino = rutasActivas.some((m) => m.estado === 'aceptado')
+  const [progresoRuta, setProgresoRuta] = useState(0.12)
+
+  useEffect(() => {
+    if (!hayEnCamino) {
+      setProgresoRuta(0.12)
+      return undefined
+    }
+    const timer = setInterval(() => {
+      setProgresoRuta((prev) => (prev >= 0.92 ? 0.08 : Number((prev + 0.03).toFixed(2))))
+    }, 180)
+    return () => clearInterval(timer)
+  }, [hayEnCamino])
 
   return (
     <MapContainer
@@ -246,27 +259,40 @@ export default function MapaPantallaCompleta({
         </div>
       ))}
 
-      {/* Rutas en vivo estilo Uber */}
+      {/* Rutas en vivo estilo Uber + marcador animado para matches aceptados */}
       {rutasActivas.map((m) => {
         const aceptado = m.estado === 'aceptado'
+        const animLat = m.lat_origen + (m.lat_destino - m.lat_origen) * progresoRuta
+        const animLng = m.lng_origen + (m.lng_destino - m.lng_origen) * progresoRuta
+        const metrosRestantes = Math.max(
+          10,
+          Math.round((m.distancia_metros || 100) * (1 - progresoRuta))
+        )
+
         return (
-          <Polyline
-            key={m.id}
-            positions={[
-              [m.lat_origen, m.lng_origen],
-              [m.lat_destino, m.lng_destino],
-            ]}
-            pathOptions={{
-              color: aceptado ? '#059669' : '#0f172a',
-              weight: aceptado ? 5 : 3.5,
-              dashArray: aceptado ? undefined : '8 8',
-            }}
-          >
-            <Tooltip permanent direction="center" className="font-sans text-[11px] font-bold">
-              {aceptado ? 'En camino · ' : 'Propuesto · '}
-              {m.distancia_metros} m
-            </Tooltip>
-          </Polyline>
+          <div key={m.id}>
+            <Polyline
+              positions={[
+                [m.lat_origen, m.lng_origen],
+                [m.lat_destino, m.lng_destino],
+              ]}
+              pathOptions={{
+                color: aceptado ? '#059669' : '#0f172a',
+                weight: aceptado ? 5 : 3.5,
+                dashArray: aceptado ? undefined : '8 8',
+              }}
+            >
+              <Tooltip permanent direction="center" className="font-sans text-[11px] font-bold">
+                {aceptado ? `En camino · ${metrosRestantes} m` : `Propuesto · ${m.distancia_metros} m`}
+              </Tooltip>
+            </Polyline>
+            {aceptado && (
+              <Marker
+                position={[animLat, animLng]}
+                icon={crearBadgeIcon(`🚶 ${m.voluntario_nombre?.split(' ')[0] || 'Vecino'}`, '#059669')}
+              />
+            )}
+          </div>
         )
       })}
     </MapContainer>

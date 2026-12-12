@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Code2, Eye, Sparkles } from 'lucide-react'
+import { ArrowLeft, BarChart3, Code2, Eye, Sparkles } from 'lucide-react'
 import BandejaMatches from '../components/BandejaMatches'
 import BedrockCopilot from '../components/BedrockCopilot'
 import CommunityDirectory from '../components/CommunityDirectory'
@@ -32,11 +32,13 @@ export default function ArquitectoAwsPage({
   onResponderMatch,
   onCrearEmergencia,
   onResolverEmergencia,
+  wsConnected,
   loading,
 }) {
   const [showPrompt, setShowPrompt] = useState(false)
   const matches = comunidad?.matches || []
   const emergencias = comunidad?.emergencias_activas || []
+  const metricasModelo = sagemakerRaw?.metricas_modelo || null
 
   const promptSimuladoBedrock = {
     modelId: 'anthropic.claude-3-5-sonnet-20240620-v1:0',
@@ -67,7 +69,7 @@ export default function ArquitectoAwsPage({
               Volver a la App (Vista Vecino)
             </Link>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base font-extrabold sm:text-lg">
                   Vista Arquitecto AWS — NexoVecinal AI
                 </h1>
@@ -75,9 +77,18 @@ export default function ArquitectoAwsPage({
                   <Sparkles className="h-3 w-3" />
                   SageMaker + Bedrock + DynamoDB
                 </span>
+                <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-300">
+                  AWS SAM: infra/template.yaml
+                </span>
+                {wsConnected && (
+                  <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                    ● WS /ws/barrio
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-400">
-                Panel técnico para jueces: 3 Escenarios Demo, Salida Cruda ML y Prompt Prescriptivo
+                Panel técnico para jueces: 3 Escenarios Demo, Métricas ML, Salida Cruda y Prompt
+                Prescriptivo
               </p>
             </div>
           </div>
@@ -113,6 +124,52 @@ export default function ArquitectoAwsPage({
               {JSON.stringify(promptSimuladoBedrock, null, 2)}
             </pre>
           </div>
+        )}
+
+        {/* Métricas reales del modelo ML entrenado */}
+        {metricasModelo && (
+          <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <BarChart3 className="h-5 w-5 text-sky-600" />
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  Métricas Reales del Modelo ML (GradientBoostingClassifier · Test Set 20% de 2.500 registros)
+                </h2>
+              </div>
+              <span className="font-mono text-xs text-slate-500">
+                backend/ml/modelo_comunitario.joblib
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {Object.entries(metricasModelo).map(([nombre, vals]) => (
+                <div key={nombre} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-xs font-extrabold text-slate-900">{nombre}</p>
+                  <div className="mt-1.5 flex flex-wrap gap-2 font-mono text-[11px] text-slate-700">
+                    {vals.accuracy != null && (
+                      <span className="rounded bg-white px-2 py-0.5 shadow-sm">
+                        Acc: <strong>{(vals.accuracy * 100).toFixed(1)}%</strong>
+                      </span>
+                    )}
+                    {vals.f1 != null && (
+                      <span className="rounded bg-white px-2 py-0.5 shadow-sm">
+                        F1: <strong>{(vals.f1 * 100).toFixed(1)}%</strong>
+                      </span>
+                    )}
+                    {vals.f1_macro != null && (
+                      <span className="rounded bg-white px-2 py-0.5 shadow-sm">
+                        F1-M: <strong>{(vals.f1_macro * 100).toFixed(1)}%</strong>
+                      </span>
+                    )}
+                    {vals.roc_auc != null && (
+                      <span className="rounded bg-white px-2 py-0.5 shadow-sm">
+                        AUC: <strong>{vals.roc_auc.toFixed(3)}</strong>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
 
         <EmergenciasBanner

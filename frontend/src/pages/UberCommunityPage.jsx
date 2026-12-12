@@ -7,11 +7,13 @@ import {
   ChevronUp,
   Compass,
   Cpu,
+  Crosshair,
   Eye,
   HeartHandshake,
   MapPin,
   Navigation,
   PlusCircle,
+  Search,
   Send,
   Star,
   User,
@@ -26,6 +28,14 @@ import TarjetaAlimento from '../components/uber/TarjetaAlimento'
 import TarjetaSeguimientoVivo from '../components/uber/TarjetaSeguimientoVivo'
 
 const RADIOS = [300, 500, 1000]
+
+const CALLES_LOCALES = [
+  { label: 'Avenida Italia #1310, Providencia', lat: -33.4474, lng: -70.6253 },
+  { label: 'Pasaje Los Aromos #42, Providencia', lat: -33.4458, lng: -70.6244 },
+  { label: 'Calle Las Acacias #118, Providencia', lat: -33.4483, lng: -70.6242 },
+  { label: 'Pasaje El Roble #15, Providencia', lat: -33.4446, lng: -70.6268 },
+  { label: 'Avenida Central #205, Providencia', lat: -33.443, lng: -70.6231 },
+]
 
 export default function UberCommunityPage({
   comunidad,
@@ -46,6 +56,7 @@ export default function UberCommunityPage({
   onResolverEmergencia,
   easyRead,
   onToggleEasyRead,
+  wsConnected,
   loading,
   notice,
   error,
@@ -53,13 +64,18 @@ export default function UberCommunityPage({
   const [activeTab, setActiveTab] = useState('explorar')
   const [categoria, setCategoria] = useState('comida')
   const [publishMode, setPublishMode] = useState('alimento')
-  const [sheetSize, setSheetSize] = useState('mid') // 'collapsed' | 'mid' | 'full'
+  const [sheetSize, setSheetSize] = useState('mid')
   const [showOnboarding, setShowOnboarding] = useState(false)
   const [showAlertaModal, setShowAlertaModal] = useState(false)
   const [requestingAlimId, setRequestingAlimId] = useState(null)
   const [busyMatchId, setBusyMatchId] = useState(null)
 
-  // Estado formulario solicitud cuidado/oficio
+  // GPS + Buscador de calles
+  const [busquedaCalle, setBusquedaCalle] = useState('')
+  const [buscandoCalle, setBuscandoCalle] = useState(false)
+  const [gpsStatus, setGpsStatus] = useState(null)
+
+  // Formulario solicitud cuidado/oficio
   const [reqPilar, setReqPilar] = useState('Cuidado Mayor')
   const [reqDesc, setReqDesc] = useState('')
 
@@ -81,11 +97,83 @@ export default function UberCommunityPage({
     [matches]
   )
 
+  const matchDestacado = useMemo(
+    () =>
+      matches.find((m) => m.estado === 'aceptado') ||
+      matches.find((m) => m.estado === 'pendiente_aceptacion') ||
+      null,
+    [matches]
+  )
+
   const notifsUsuario = useMemo(() => {
     if (!usuarioActual) return notificaciones.slice(0, 5)
     const propias = notificaciones.filter((n) => n.usuario_id === usuarioActual.id)
     return (propias.length > 0 ? propias : notificaciones).slice(0, 5)
   }, [notificaciones, usuarioActual])
+
+  const handleUsarGPS = () => {
+    if (!navigator.geolocation) {
+      setGpsStatus('Tu navegador no soporta GPS; usando centro del barrio.')
+      return
+    }
+    setGpsStatus('Obteniendo GPS...')
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6))
+        const lng = Number(pos.coords.longitude.toFixed(6))
+        onSelectPunto({ lat, lng, direccion: 'Mi ubicación GPS actual' })
+        setGpsStatus('Ubicación GPS actualizada')
+        setTimeout(() => setGpsStatus(null), 2500)
+      },
+      () => {
+        setGpsStatus('Permiso GPS denegado; puedes hacer clic directo en el mapa.')
+        setTimeout(() => setGpsStatus(null), 3000)
+      },
+      { enableHighAccuracy: true, timeout: 6000 }
+    )
+  }
+
+  const handleBuscarCalle = async (e) => {
+    e.preventDefault()
+    const query = busquedaCalle.trim()
+    if (!query) return
+
+    // Primero buscar coincidencia local instantánea
+    const localHit = CALLES_LOCALES.find((c) =>
+      c.label.toLowerCase().includes(query.toLowerCase())
+    )
+    if (localHit) {
+      onSelectPunto({ lat: localHit.lat, lng: localHit.lng, direccion: localHit.label })
+      setBusquedaCalle('')
+      return
+    }
+
+    setBuscandoCalle(true)
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(
+        `${query}, Santiago, Chile`
+      )}`
+      const resp = await fetch(url)
+      const data = await resp.json()
+      if (Array.isArray(data) && data.length > 0) {
+        const hit = data[0]
+        onSelectPunto({
+          lat: Number(Number(hit.lat).toFixed(6)),
+          lng: Number(Number(hit.lon).toFixed(6)),
+          direccion: hit.display_name.split(',').slice(0, 2).join(','),
+        })
+        setBusquedaCalle('')
+      } else {
+        setGpsStatus('No se encontró la calle; intenta con Av. Italia o haz clic en el mapa.')
+        setTimeout(() => setGpsStatus(null), 3000)
+      }
+    } catch {
+      setGpsStatus('Sin conexión con buscador de calles; haz clic en el mapa.')
+      setTimeout(() => setGpsStatus(null), 3000)
+    } finally {
+      setBuscandoCalle(false)
+    }
+  }
 
   const handleSolicitarClick = async (oferta) => {
     setRequestingAlimId(oferta.id)
@@ -243,6 +331,8 @@ export default function UberCommunityPage({
                 key={m.id}
                 match={m}
                 usuarioActual={usuarioActual}
+                usuarios={usuarios}
+                voluntarios={voluntarios}
                 onResponderMatch={handleResponder}
                 onFinalizarYCalificar={handleCalificar}
                 busyMatchId={busyMatchId}
@@ -376,6 +466,42 @@ export default function UberCommunityPage({
     // Tab EXPLORAR
     return (
       <div className="space-y-3.5">
+        {/* Buscador de calle + Mi GPS */}
+        <form onSubmit={handleBuscarCalle} className="flex items-center gap-1.5">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={busquedaCalle}
+              onChange={(e) => setBusquedaCalle(e.target.value)}
+              placeholder="Buscar calle o dirección..."
+              className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-slate-900 focus:bg-white focus:outline-none"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={buscandoCalle || !busquedaCalle.trim()}
+            className="min-h-[40px] rounded-xl bg-slate-900 px-3 text-xs font-extrabold text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            {buscandoCalle ? '...' : 'Ir'}
+          </button>
+          <button
+            type="button"
+            onClick={handleUsarGPS}
+            title="Usar mi ubicación GPS"
+            className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-2.5 text-xs font-extrabold text-sky-900 hover:bg-sky-100"
+          >
+            <Crosshair className="h-3.5 w-3.5 text-sky-600" />
+            <span className="hidden sm:inline">GPS</span>
+          </button>
+        </form>
+
+        {gpsStatus && (
+          <p className="rounded-lg bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-800">
+            {gpsStatus}
+          </p>
+        )}
+
         {/* Píldoras de 1 toque */}
         <div className="flex gap-2 overflow-x-auto pb-1">
           <button
@@ -539,9 +665,17 @@ export default function UberCommunityPage({
               <HeartHandshake className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-sm font-extrabold tracking-tight text-slate-900 sm:text-base">
-                NexoVecinal AI
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm font-extrabold tracking-tight text-slate-900 sm:text-base">
+                  NexoVecinal AI
+                </h1>
+                {wsConnected && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                    En vivo
+                  </span>
+                )}
+              </div>
               <p className="hidden text-[11px] text-slate-500 sm:block">
                 {usuarioActual ? `Hola, ${usuarioActual.nombre}` : 'Villa Esperanza Norte'} ·{' '}
                 {puntoBusqueda.direccion}
@@ -565,7 +699,7 @@ export default function UberCommunityPage({
             ))}
           </div>
 
-          {/* Acciones rápidas derecha: Letra Grande, Alertar, Vista Arquitecto AWS */}
+          {/* Acciones rápidas derecha */}
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -635,9 +769,37 @@ export default function UberCommunityPage({
         )}
       </header>
 
+      {/* MINI-TARJETA FLOTANTE DE SEGUIMIENTO EN VIVO SOBRE EL MAPA */}
+      {matchDestacado && activeTab !== 'en_curso' && (
+        <div className="pointer-events-auto absolute bottom-36 right-3 z-20 max-w-xs rounded-2xl border border-emerald-400 bg-white/95 p-3 shadow-2xl backdrop-blur-md md:bottom-6 md:right-6">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                {matchDestacado.estado === 'aceptado'
+                  ? '● Tu vecino está en camino'
+                  : '⏳ Esperando aceptación'}
+              </p>
+              <p className="truncate text-xs font-extrabold text-slate-900">
+                {matchDestacado.voluntario_nombre} · a {matchDestacado.distancia_metros} m
+              </p>
+              <p className="truncate text-[11px] text-slate-600">{matchDestacado.titulo}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('en_curso')
+                if (sheetSize === 'collapsed') setSheetSize('mid')
+              }}
+              className="shrink-0 rounded-xl bg-slate-900 px-3 py-2 text-[11px] font-extrabold text-white hover:bg-emerald-600"
+            >
+              Ver ruta
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* PANEL LATERAL FLOTANTE EN DESKTOP (>= 768px) */}
       <aside className="pointer-events-auto absolute bottom-5 left-5 top-24 z-10 hidden w-[420px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white/95 shadow-2xl backdrop-blur-md md:flex">
-        {/* Tabs Desktop */}
         <div className="grid grid-cols-4 border-b border-slate-200 bg-slate-50 p-1.5">
           {[
             { id: 'explorar', label: 'Explorar', Icon: Compass },
@@ -664,7 +826,7 @@ export default function UberCommunityPage({
         <div className="flex-1 overflow-y-auto p-4">{renderPanelContent()}</div>
       </aside>
 
-      {/* BOTTOM SHEET DESLIZABLE + BARRA INFERIOR EN MÓVIL (< 768px) */}
+      {/* BOTTOM SHEET DESLIZABLE EN MÓVIL (< 768px) */}
       <div
         className={`pointer-events-auto absolute inset-x-0 bottom-16 z-10 flex flex-col rounded-t-3xl border-t border-slate-200 bg-white shadow-2xl transition-all duration-300 md:hidden ${
           sheetSize === 'collapsed' ? 'h-16' : sheetSize === 'mid' ? 'h-[48vh]' : 'h-[76vh]'

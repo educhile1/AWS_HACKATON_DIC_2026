@@ -331,6 +331,7 @@ class ComunidadRepository:
                 "direccion_ref": datos.get("direccion_ref") or "Sector del barrio",
                 "lat": lat,
                 "lng": lng,
+                "disponible_hasta": (datos.get("disponible_hasta") or "20:30").strip(),
                 "estado": "disponible",
                 "creada_en": datetime.now().isoformat(timespec="seconds"),
             }

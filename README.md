@@ -158,8 +158,9 @@ El script entrena el modelo ML si aún no existe, levanta FastAPI en `http://loc
 
 ## Rutas de la Aplicación
 
-- **`/` (Experiencia Vecino — Estilo Uber / Uber Eats):** Mapa a pantalla completa, barra lateral flotante en desktop, bottom-sheet deslizable y barra de 4 pestañas en móvil (`Explorar`, `Publicar`, `En Curso`, `Mi Perfil`), tarjetas de alimentos con subida de foto (`/uploads/alimentos/`), alertas urgentes con protocolo Bedrock para adultos mayores y calificaciones bidireccionales de 1 a 5 estrellas.
-- **`/arquitecto` (Vista Arquitecto AWS para Jueces):** Panel técnico separado con las variables de contexto del barrio, salida cruda de Amazon SageMaker, prompt estructurado de Amazon Bedrock y los 3 escenarios demo en 1 clic.
+- **`/` (Experiencia Vecino — Estilo Uber / Uber Eats + PWA):** Mapa a pantalla completa, sincronización en tiempo real por WebSocket (`/ws/barrio`), buscador de calles + GPS, barra lateral flotante en desktop, bottom-sheet deslizable y barra de 4 pestañas en móvil (`Explorar`, `Publicar`, `En Curso`, `Mi Perfil`), tarjetas de alimentos con vigencia y subida validada de foto (<= 5 MB en `/uploads/alimentos/`), alertas urgentes con protocolo Bedrock para adultos mayores, animación de ruta en vivo y calificaciones bidireccionales de 1 a 5 estrellas.
+- **`/arquitecto` (Vista Arquitecto AWS para Jueces):** Panel técnico separado con las variables de contexto del barrio, métricas reales del modelo ML, salida cruda de Amazon SageMaker, prompt estructurado de Amazon Bedrock y los 3 escenarios demo en 1 clic.
+- **`infra/template.yaml` (AWS SAM):** Plantilla IaC lista para desplegar en API Gateway + Lambda + DynamoDB + S3 + Rekognition + SageMaker + Bedrock.
 
 ---
 

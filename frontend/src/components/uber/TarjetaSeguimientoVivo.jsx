@@ -13,6 +13,8 @@ import {
 export default function TarjetaSeguimientoVivo({
   match,
   usuarioActual,
+  usuarios = [],
+  voluntarios = [],
   onResponderMatch,
   onFinalizarYCalificar,
   busyMatchId,
@@ -58,6 +60,19 @@ export default function TarjetaSeguimientoVivo({
   }
 
   const inicial = (match.voluntario_nombre || 'V').charAt(0).toUpperCase()
+  const usuarioMatch = usuarios.find(
+    (u) =>
+      (match.voluntario_id && u.id === match.voluntario_id) ||
+      (match.voluntario_nombre &&
+        u.nombre?.toLowerCase() === match.voluntario_nombre.toLowerCase())
+  )
+  const volMatch = voluntarios.find(
+    (v) =>
+      (match.voluntario_id && v.id === match.voluntario_id) ||
+      (match.voluntario_nombre &&
+        v.nombre?.toLowerCase() === match.voluntario_nombre.toLowerCase())
+  )
+  const ratingReal = Number(usuarioMatch?.rating ?? volMatch?.calificacion ?? 5.0).toFixed(1)
 
   return (
     <article
@@ -116,7 +131,7 @@ export default function TarjetaSeguimientoVivo({
             </p>
             <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-800">
               <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-              4.9
+              {ratingReal}
             </span>
           </div>
           <p className="truncate text-xs text-slate-600">{match.titulo}</p>

@@ -1,19 +1,18 @@
-"""API REST en FastAPI para NexoVecinal AI.
+"""API REST + WebSocket en FastAPI para NexoVecinal AI.
 
-Soporta vista estilo Uber/Uber Eats, roles duales, publicación de alimentos con
-subida de imágenes (`/uploads/alimentos/`), geolocalización Haversine, match
-bilateral con calificaciones bidireccionales y alertas urgentes con protocolo.
+Soporta vista estilo Uber/Uber Eats, tiempo real (`/ws/barrio`), roles duales,
+publicación de alimentos con validación de imágenes (`/uploads/alimentos/`),
+geolocalización Haversine, match bilateral con calificaciones y alertas urgentes.
 """
 
 from __future__ import annotations
 
-import shutil
 import sys
 import uuid
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -22,6 +21,7 @@ BACKEND_DIR = Path(__file__).resolve().parent
 UPLOADS_DIR = BACKEND_DIR / "uploads"
 ALIMENTOS_UPLOADS_DIR = UPLOADS_DIR / "alimentos"
 ALIMENTOS_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
 
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
@@ -36,11 +36,12 @@ from services.bedrock_adapter import (  # noqa: E402
 )
 from services.repository import ComunidadRepository, calcular_distancia_metros  # noqa: E402
 from services.sagemaker_adapter import predecir_necesidades_barrio  # noqa: E402
+from services.ws_manager import ConnectionManager  # noqa: E402
 
 app = FastAPI(
     title="NexoVecinal AI API",
-    description="API comunitaria de apoyo mutuo: Uber/Uber Eats vecinal + SageMaker + Bedrock + Geo Haversine.",
-    version="2.0.0",
+    description="API comunitaria de apoyo mutuo: Uber/Uber Eats vecinal + WebSocket + SageMaker + Bedrock.",
+    version="2.1.0",
 )
 
 app.add_middleware(
@@ -54,6 +55,43 @@ app.add_middleware(
 app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 
 repo = ComunidadRepository()
+ws_manager = ConnectionManager()
+
+
+def _validar_imagen_subida(content: bytes, content_type: str | None) -> str:
+    """Valida tamaño <= 5 MB, MIME `image/*` y bytes mágicos; retorna extensión segura."""
+    if len(content) == 0:
+        raise HTTPException(status_code=400, detail="El archivo de imagen está vacío.")
+    if len(content) > MAX_IMAGE_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail="La imagen supera el tamaño máximo permitido de 5 MB.",
+        )
+
+    ctype = (content_type or "").lower()
+    if ctype and not ctype.startswith("image/"):
+        raise HTTPException(
+            status_code=400,
+            detail="Solo se permiten archivos de imagen válidos (PNG, JPG, WEBP, GIF o SVG).",
+        )
+
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if content.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if content.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif"
+    if content.startswith(b"RIFF") and content[8:12] == b"WEBP":
+        return ".webp"
+
+    head_text = content[:256].lstrip().lower()
+    if head_text.startswith(b"<svg") or b"<svg" in head_text:
+        return ".svg"
+
+    raise HTTPException(
+        status_code=400,
+        detail="Formato de imagen no válido o corrupto. Usa PNG, JPG, WEBP, GIF o SVG.",
+    )
 
 
 class ContextoBarrioRequest(BaseModel):
@@ -197,6 +235,25 @@ def _resolver_coordenadas(lat: float | None, lng: float | None) -> tuple[float, 
     return lat_res, lng_res
 
 
+@app.websocket("/ws/barrio")
+async def websocket_barrio(websocket: WebSocket) -> None:
+    """Canal WebSocket en tiempo real para sincronizar alimentos, matches y emergencias."""
+    await ws_manager.connect(websocket)
+    try:
+        await websocket.send_json(
+            {
+                "event": "connected",
+                "resumen": "Conectado a NexoVecinal en tiempo real",
+            }
+        )
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        ws_manager.disconnect(websocket)
+    except Exception:
+        ws_manager.disconnect(websocket)
+
+
 @app.get("/")
 def root() -> dict[str, str]:
     """Endpoint raíz informativo."""
@@ -219,9 +276,6 @@ def obtener_estado_comunidad() -> dict[str, Any]:
     return repo.obtener_estado_completo()
 
 
-# --- Usuarios / Roles Duales ---
-
-
 @app.get("/api/usuarios")
 def listar_usuarios() -> dict[str, Any]:
     """Lista los perfiles de vecinos registrados."""
@@ -239,9 +293,6 @@ def guardar_usuario(payload: UsuarioPerfilRequest) -> dict[str, Any]:
         "usuario": usuario,
         "estado_comunidad": estado,
     }
-
-
-# --- Alimentos estilo Uber Eats + Subida de Imágenes + Notificación Inteligente ---
 
 
 @app.get("/api/alimentos")
@@ -263,6 +314,7 @@ async def publicar_alimento(
     modalidad: Literal["gratis", "bajo_costo"] = Form("gratis"),
     precio_simbolico: int = Form(0),
     estado_alimento: Literal["cruda_insumos", "lista_para_servir"] = Form("lista_para_servir"),
+    disponible_hasta: str = Form("20:30"),
     ofertante_id: str | None = Form(None),
     ofertante_nombre: str = Form("Vecino ofertante"),
     direccion_ref: str = Form("Sector del barrio"),
@@ -271,7 +323,7 @@ async def publicar_alimento(
     radio_notificacion: int = Form(1000),
     imagen: UploadFile | None = File(None),
 ) -> dict[str, Any]:
-    """Publica una oferta de comida con imagen opcional y notifica a vecinos con necesidad Alimentación."""
+    """Publica una oferta de comida validando imagen <= 5 MB y notifica a vecinos cercanos."""
     lat_res, lng_res = _resolver_coordenadas(lat, lng)
 
     imagen_url = (
@@ -281,13 +333,12 @@ async def publicar_alimento(
     )
 
     if imagen is not None and imagen.filename:
-        ext = Path(imagen.filename).suffix.lower()
-        if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}:
-            ext = ".jpg"
+        raw_bytes = await imagen.read(MAX_IMAGE_BYTES + 1)
+        ext = _validar_imagen_subida(raw_bytes, imagen.content_type)
         nombre_archivo = f"comida-{uuid.uuid4().hex[:8]}{ext}"
         destino = ALIMENTOS_UPLOADS_DIR / nombre_archivo
         with destino.open("wb") as buffer:
-            shutil.copyfileobj(imagen.file, buffer)
+            buffer.write(raw_bytes)
         imagen_url = f"/uploads/alimentos/{nombre_archivo}"
 
     oferta = repo.registrar_oferta_alimento(
@@ -298,6 +349,7 @@ async def publicar_alimento(
             "modalidad": modalidad,
             "precio_simbolico": precio_simbolico,
             "estado_alimento": estado_alimento,
+            "disponible_hasta": disponible_hasta,
             "imagen_url": imagen_url,
             "ofertante_id": ofertante_id,
             "ofertante_nombre": ofertante_nombre,
@@ -307,7 +359,6 @@ async def publicar_alimento(
         }
     )
 
-    # Notificación inteligente: Haversine + SageMaker + Bedrock
     usuarios = repo.listar_usuarios()
     vecinos_alimentacion: list[dict[str, Any]] = []
     for u in usuarios:
@@ -339,6 +390,12 @@ async def publicar_alimento(
     repo.registrar_notificaciones(notificaciones)
     estado = repo.obtener_estado_completo()
 
+    await ws_manager.broadcast(
+        "alimento_publicado",
+        f"Nueva oferta de comida: {oferta['titulo']} ({oferta['ofertante_nombre']})",
+        estado,
+    )
+
     return {
         "status": "ok",
         "oferta": oferta,
@@ -349,7 +406,7 @@ async def publicar_alimento(
 
 
 @app.post("/api/alimentos/{alimento_id}/solicitar")
-def solicitar_alimento(alimento_id: str, payload: SolicitarAlimentoRequest) -> dict[str, Any]:
+async def solicitar_alimento(alimento_id: str, payload: SolicitarAlimentoRequest) -> dict[str, Any]:
     """Solicita una ración de comida y genera el match bilateral con el ofertante."""
     lat_res, lng_res = _resolver_coordenadas(payload.lat, payload.lng)
     try:
@@ -367,19 +424,19 @@ def solicitar_alimento(alimento_id: str, payload: SolicitarAlimentoRequest) -> d
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     estado = repo.obtener_estado_completo()
+    mensaje = (
+        f"Solicitud enviada a {resultado['oferta']['ofertante_nombre']}. "
+        f"Esperando aceptación para coordinar entrega."
+    )
+    await ws_manager.broadcast("match_actualizado", mensaje, estado)
+
     return {
         "status": "ok",
-        "mensaje": (
-            f"Solicitud enviada a {resultado['oferta']['ofertante_nombre']}. "
-            f"Esperando aceptación para coordinar entrega."
-        ),
+        "mensaje": mensaje,
         "oferta": resultado["oferta"],
         "match": resultado["match"],
         "estado_comunidad": estado,
     }
-
-
-# --- Simulador ML / Copiloto / Requerimientos ---
 
 
 @app.post("/api/simular-copiloto")
@@ -413,7 +470,7 @@ def simular_copiloto(payload: ContextoBarrioRequest) -> dict[str, Any]:
 
 
 @app.post("/api/pedido-libre")
-def procesar_pedido_libre(payload: PedidoLibreRequest) -> dict[str, Any]:
+async def procesar_pedido_libre(payload: PedidoLibreRequest) -> dict[str, Any]:
     """Interpreta texto informal: emergencia en difusión general o match bilateral en radio."""
     texto_limpio = payload.texto.strip()
     if not texto_limpio:
@@ -481,6 +538,19 @@ def procesar_pedido_libre(payload: PedidoLibreRequest) -> dict[str, Any]:
             )
 
     estado_actualizado = repo.obtener_estado_completo()
+    if emergencia_registrada:
+        await ws_manager.broadcast(
+            "emergencia_creada",
+            f"ALERTA ({emergencia_registrada['etiqueta']}): {emergencia_registrada['titulo']}",
+            estado_actualizado,
+        )
+    elif solicitud_registrada:
+        await ws_manager.broadcast(
+            "requerimiento_creado",
+            f"Nuevo requerimiento ({solicitud_registrada['pilar']}) en {solicitud_registrada['direccion_ref']}",
+            estado_actualizado,
+        )
+
     return {
         **resultado,
         "filtro_geo": estado_filtrado["filtro_geo"],
@@ -498,7 +568,7 @@ def procesar_pedido_libre(payload: PedidoLibreRequest) -> dict[str, Any]:
 
 
 @app.post("/api/requerimientos")
-def crear_requerimiento_geolocalizado(payload: NuevoRequerimientoRequest) -> dict[str, Any]:
+async def crear_requerimiento_geolocalizado(payload: NuevoRequerimientoRequest) -> dict[str, Any]:
     """Guarda un nuevo requerimiento con coordenadas y dispara propuesta de match por cercanía."""
     requerimiento = repo.registrar_solicitud(
         {
@@ -535,6 +605,11 @@ def crear_requerimiento_geolocalizado(payload: NuevoRequerimientoRequest) -> dic
             accion["solicitud_id"] = requerimiento["id"]
 
     estado_actualizado = repo.obtener_estado_completo()
+    await ws_manager.broadcast(
+        "requerimiento_creado",
+        f"Nueva solicitud de {requerimiento['pilar']} en {requerimiento['direccion_ref']}",
+        estado_actualizado,
+    )
 
     return {
         "status": "ok",
@@ -553,9 +628,6 @@ def crear_requerimiento_geolocalizado(payload: NuevoRequerimientoRequest) -> dic
     }
 
 
-# --- Matches Bilaterales y Calificaciones Bidireccionales ---
-
-
 @app.get("/api/matches")
 def listar_matches() -> dict[str, Any]:
     """Lista todos los matches bilaterales del barrio."""
@@ -564,20 +636,22 @@ def listar_matches() -> dict[str, Any]:
 
 
 @app.post("/api/matches/proponer")
-def proponer_match(payload: ProponerMatchRequest) -> dict[str, Any]:
+async def proponer_match(payload: ProponerMatchRequest) -> dict[str, Any]:
     """Crea un match en estado `pendiente_aceptacion` esperando respuesta de la contraparte."""
     match_creado = repo.crear_match(payload.model_dump())
     estado = repo.obtener_estado_completo()
+    mensaje = f"Propuesta enviada a {match_creado['voluntario_nombre']}. Esperando su aceptación."
+    await ws_manager.broadcast("match_actualizado", mensaje, estado)
     return {
         "status": "ok",
-        "mensaje": f"Propuesta enviada a {match_creado['voluntario_nombre']}. Esperando su aceptación.",
+        "mensaje": mensaje,
         "match": match_creado,
         "estado_comunidad": estado,
     }
 
 
 @app.post("/api/matches/{match_id}/responder")
-def responder_match(match_id: str, payload: ResponderMatchRequest) -> dict[str, Any]:
+async def responder_match(match_id: str, payload: ResponderMatchRequest) -> dict[str, Any]:
     """Procesa la aceptación o rechazo de la contraparte; en rechazo reasigna automáticamente."""
     match_actual = repo.obtener_match(match_id)
     if match_actual is None:
@@ -628,6 +702,7 @@ def responder_match(match_id: str, payload: ResponderMatchRequest) -> dict[str, 
             f"voluntarios disponibles dentro de {payload.radio_metros} m."
         )
 
+    await ws_manager.broadcast("match_actualizado", mensaje, estado)
     return {
         "status": "ok",
         "mensaje": mensaje,
@@ -638,7 +713,7 @@ def responder_match(match_id: str, payload: ResponderMatchRequest) -> dict[str, 
 
 
 @app.post("/api/matches/{match_id}/finalizar")
-def finalizar_match(match_id: str) -> dict[str, Any]:
+async def finalizar_match(match_id: str) -> dict[str, Any]:
     """Finaliza un match completado para dar paso a la calificación bidireccional."""
     try:
         match_obj = repo.finalizar_match(match_id)
@@ -646,16 +721,18 @@ def finalizar_match(match_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     estado = repo.obtener_estado_completo()
+    mensaje = "Ayuda finalizada. ¡Ya pueden calificarse mutuamente!"
+    await ws_manager.broadcast("match_actualizado", mensaje, estado)
     return {
         "status": "ok",
-        "mensaje": "Ayuda finalizada. ¡Ya pueden calificarse mutuamente!",
+        "mensaje": mensaje,
         "match": match_obj,
         "estado_comunidad": estado,
     }
 
 
 @app.post("/api/calificaciones")
-def registrar_calificacion(payload: NuevaCalificacionRequest) -> dict[str, Any]:
+async def registrar_calificacion(payload: NuevaCalificacionRequest) -> dict[str, Any]:
     """Registra una calificación bidireccional (1-5 estrellas) y recalcula promedio."""
     try:
         res = repo.registrar_calificacion(payload.model_dump())
@@ -663,15 +740,14 @@ def registrar_calificacion(payload: NuevaCalificacionRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     estado = repo.obtener_estado_completo()
+    mensaje = f"Calificación de {payload.estrellas} estrellas registrada para {payload.evaluado_nombre}."
+    await ws_manager.broadcast("calificacion_creada", mensaje, estado)
     return {
         "status": "ok",
-        "mensaje": f"Calificación de {payload.estrellas} estrellas registrada para {payload.evaluado_nombre}.",
+        "mensaje": mensaje,
         **res,
         "estado_comunidad": estado,
     }
-
-
-# --- Emergencias Generales con Protocolo Bedrock ---
 
 
 @app.get("/api/emergencias")
@@ -682,7 +758,7 @@ def listar_emergencias() -> dict[str, Any]:
 
 
 @app.post("/api/emergencias")
-def crear_emergencia_general(payload: NuevaEmergenciaRequest) -> dict[str, Any]:
+async def crear_emergencia_general(payload: NuevaEmergenciaRequest) -> dict[str, Any]:
     """Publica emergencia en difusión general con protocolo y adultos mayores en zona."""
     meta = CATALOGO_EMERGENCIAS[payload.tipo]
     lat, lng = _resolver_coordenadas(payload.lat, payload.lng)
@@ -711,6 +787,12 @@ def crear_emergencia_general(payload: NuevaEmergenciaRequest) -> dict[str, Any]:
         }
     )
     estado = repo.obtener_estado_completo()
+    await ws_manager.broadcast(
+        "emergencia_creada",
+        f"ALERTA ({meta['etiqueta']}): {emergencia['titulo']}",
+        estado,
+    )
+
     return {
         "status": "ok",
         "difusion": "general",
@@ -727,7 +809,7 @@ def crear_emergencia_general(payload: NuevaEmergenciaRequest) -> dict[str, Any]:
 
 
 @app.post("/api/emergencias/{emergencia_id}/resolver")
-def resolver_emergencia(emergencia_id: str) -> dict[str, Any]:
+async def resolver_emergencia(emergencia_id: str) -> dict[str, Any]:
     """Marca una emergencia general como controlada/resuelta."""
     try:
         emergencia = repo.resolver_emergencia(emergencia_id)
@@ -735,9 +817,11 @@ def resolver_emergencia(emergencia_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     estado = repo.obtener_estado_completo()
+    mensaje = f"Emergencia '{emergencia['titulo']}' marcada como controlada."
+    await ws_manager.broadcast("emergencia_resuelta", mensaje, estado)
     return {
         "status": "ok",
-        "mensaje": f"Emergencia '{emergencia['titulo']}' marcada como controlada.",
+        "mensaje": mensaje,
         "emergencia": emergencia,
         "estado_comunidad": estado,
     }

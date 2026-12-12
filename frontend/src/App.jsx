@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ESCENARIOS_DEMO } from './data/escenarios'
 import ArquitectoAwsPage from './pages/ArquitectoAwsPage'
 import UberCommunityPage from './pages/UberCommunityPage'
 import {
+  API_BASE,
   crearCalificacion,
   crearEmergencia,
   crearRequerimiento,
@@ -25,11 +26,18 @@ const CENTRO_INICIAL = {
   direccion: 'Centro Villa Esperanza Norte',
 }
 
+function getInitialRadio() {
+  const saved = Number(localStorage.getItem('nexovecinal_radio'))
+  return [300, 500, 1000].includes(saved) ? saved : 500
+}
+
 export default function App() {
-  const [easyRead, setEasyRead] = useState(false)
+  const [easyRead, setEasyRead] = useState(
+    () => localStorage.getItem('nexovecinal_easy_read') === 'true'
+  )
   const [activeScenarioId, setActiveScenarioId] = useState(ESCENARIOS_DEMO[0].id)
   const [contexto, setContexto] = useState(ESCENARIOS_DEMO[0].contexto)
-  const [radioMetros, setRadioMetros] = useState(500)
+  const [radioMetros, setRadioMetros] = useState(getInitialRadio)
   const [puntoBusqueda, setPuntoBusqueda] = useState(CENTRO_INICIAL)
   const [sagemakerRaw, setSagemakerRaw] = useState(null)
   const [bedrockPlan, setBedrockPlan] = useState(null)
@@ -37,9 +45,34 @@ export default function App() {
   const [comunidad, setComunidad] = useState(null)
   const [ofertasAlimentos, setOfertasAlimentos] = useState([])
   const [usuarioActual, setUsuarioActual] = useState(null)
+  const [wsConnected, setWsConnected] = useState(false)
   const [statusNotice, setStatusNotice] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
+
+  const puntoRef = useRef(puntoBusqueda)
+  const radioRef = useRef(radioMetros)
+  const usuarioRef = useRef(usuarioActual)
+
+  useEffect(() => {
+    puntoRef.current = puntoBusqueda
+  }, [puntoBusqueda])
+
+  useEffect(() => {
+    radioRef.current = radioMetros
+    localStorage.setItem('nexovecinal_radio', String(radioMetros))
+  }, [radioMetros])
+
+  useEffect(() => {
+    usuarioRef.current = usuarioActual
+    if (usuarioActual?.id) {
+      localStorage.setItem('nexovecinal_user_id', usuarioActual.id)
+    }
+  }, [usuarioActual])
+
+  useEffect(() => {
+    localStorage.setItem('nexovecinal_easy_read', String(easyRead))
+  }, [easyRead])
 
   const cargarAlimentos = useCallback(async (punto, radio) => {
     try {
@@ -81,11 +114,14 @@ export default function App() {
   useEffect(() => {
     async function init() {
       let puntoInit = CENTRO_INICIAL
+      const radioInit = radioRef.current
       try {
         const estado = await getEstadoComunidad()
         setComunidad(estado)
         if (estado?.usuarios?.length) {
-          setUsuarioActual(estado.usuarios[0])
+          const savedUserId = localStorage.getItem('nexovecinal_user_id')
+          const encontrado = estado.usuarios.find((u) => u.id === savedUserId)
+          setUsuarioActual(encontrado || estado.usuarios[0])
         }
         if (estado?.barrio?.centro) {
           puntoInit = {
@@ -99,13 +135,75 @@ export default function App() {
         // backend offline
       }
       await Promise.all([
-        cargarAlimentos(puntoInit, 500),
-        ejecutarSimulacion(ESCENARIOS_DEMO[0].contexto, ESCENARIOS_DEMO[0].id, puntoInit, 500),
+        cargarAlimentos(puntoInit, radioInit),
+        ejecutarSimulacion(ESCENARIOS_DEMO[0].contexto, ESCENARIOS_DEMO[0].id, puntoInit, radioInit),
       ])
     }
     init()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Conexión WebSocket en tiempo real `/ws/barrio` con reconexión automática
+  useEffect(() => {
+    let ws = null
+    let reconnectTimer = null
+    let disposed = false
+
+    const wsUrl = API_BASE.replace(/^http/i, 'ws') + '/ws/barrio'
+
+    const connect = () => {
+      if (disposed) return
+      try {
+        ws = new WebSocket(wsUrl)
+      } catch {
+        setWsConnected(false)
+        return
+      }
+
+      ws.onopen = () => {
+        setWsConnected(true)
+      }
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data)
+          if (msg.estado_comunidad) {
+            setComunidad(msg.estado_comunidad)
+            if (usuarioRef.current) {
+              const actualizado = msg.estado_comunidad.usuarios?.find(
+                (u) => u.id === usuarioRef.current.id
+              )
+              if (actualizado) setUsuarioActual(actualizado)
+            }
+            cargarAlimentos(puntoRef.current, radioRef.current)
+          }
+          if (msg.event && msg.event !== 'connected' && msg.resumen) {
+            setStatusNotice(`⚡ ${msg.resumen}`)
+          }
+        } catch {
+          // ignora mensajes malformados
+        }
+      }
+
+      ws.onclose = () => {
+        setWsConnected(false)
+        if (!disposed) {
+          reconnectTimer = setTimeout(connect, 3000)
+        }
+      }
+
+      ws.onerror = () => {
+        setWsConnected(false)
+      }
+    }
+
+    connect()
+    return () => {
+      disposed = true
+      if (reconnectTimer) clearTimeout(reconnectTimer)
+      if (ws) ws.close()
+    }
+  }, [cargarAlimentos])
 
   const handleChangeRadio = (nuevoRadio) => {
     setRadioMetros(nuevoRadio)
@@ -349,6 +447,7 @@ export default function App() {
               onResolverEmergencia={handleResolverEmergencia}
               easyRead={easyRead}
               onToggleEasyRead={() => setEasyRead((v) => !v)}
+              wsConnected={wsConnected}
               loading={loading}
               notice={statusNotice}
               error={error}
@@ -380,6 +479,7 @@ export default function App() {
               onResponderMatch={handleResponderMatch}
               onCrearEmergencia={handleCrearEmergencia}
               onResolverEmergencia={handleResolverEmergencia}
+              wsConnected={wsConnected}
               loading={loading}
             />
           }

@@ -13,6 +13,7 @@ export default function FormularioAlimento({
   const [modalidad, setModalidad] = useState('gratis')
   const [precioSimbolico, setPrecioSimbolico] = useState(1000)
   const [estadoAlimento, setEstadoAlimento] = useState('lista_para_servir')
+  const [disponibleHasta, setDisponibleHasta] = useState('20:30')
   const [archivo, setArchivo] = useState(null)
   const [previewUrl, setPreviewUrl] = useState(null)
 
@@ -34,6 +35,7 @@ export default function FormularioAlimento({
     formData.append('modalidad', modalidad)
     formData.append('precio_simbolico', String(modalidad === 'gratis' ? 0 : precioSimbolico))
     formData.append('estado_alimento', estadoAlimento)
+    formData.append('disponible_hasta', disponibleHasta)
     if (usuarioActual?.id) formData.append('ofertante_id', usuarioActual.id)
     formData.append('ofertante_nombre', usuarioActual?.nombre || 'Vecino ofertante')
     formData.append(
@@ -104,7 +106,7 @@ export default function FormularioAlimento({
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-3 gap-2">
         <div>
           <label className="mb-1 block text-xs font-bold text-slate-700">Porciones</label>
           <input
@@ -113,7 +115,7 @@ export default function FormularioAlimento({
             max="50"
             value={raciones}
             onChange={(e) => setRaciones(Number(e.target.value))}
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold"
+            className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-sm font-bold"
           />
         </div>
         <div>
@@ -121,10 +123,23 @@ export default function FormularioAlimento({
           <select
             value={estadoAlimento}
             onChange={(e) => setEstadoAlimento(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-xs font-bold"
+            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-2 py-2 text-xs font-bold"
           >
             <option value="lista_para_servir">Lista para servir</option>
             <option value="cruda_insumos">Cruda / Insumos</option>
+          </select>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-bold text-slate-700">Retiro hasta</label>
+          <select
+            value={disponibleHasta}
+            onChange={(e) => setDisponibleHasta(e.target.value)}
+            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-2 py-2 text-xs font-bold"
+          >
+            <option value="19:30">19:30</option>
+            <option value="20:30">20:30</option>
+            <option value="21:30">21:30</option>
+            <option value="Todo el día">Todo el día</option>
           </select>
         </div>
       </div>
