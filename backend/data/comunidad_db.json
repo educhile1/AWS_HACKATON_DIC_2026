@@ -310,5 +310,23 @@
       "creada_en": "2026-12-12T13:40:00"
     }
   ],
-  "acciones_coordinadas": []
+  "acciones_coordinadas": [],
+  "matches": [],
+  "emergencias_activas": [
+    {
+      "id": "emg-01",
+      "tipo": "animal_perdido",
+      "etiqueta": "Animal perdido",
+      "titulo": "Perro extraviado cerca de Plaza Vecinal",
+      "descripcion": "Perrito mestizo color miel con collar rojo se soltó hace 20 minutos frente a la plaza. Responde al nombre de Toby.",
+      "reportado_por": "Familia Soto",
+      "direccion_ref": "Esquina Plaza Vecinal / Av. Italia",
+      "lat": -33.4469,
+      "lng": -70.6261,
+      "difusion": "general",
+      "requiere_aceptacion": false,
+      "estado": "activa",
+      "creada_en": "2026-12-12T14:15:00"
+    }
+  ]
 }

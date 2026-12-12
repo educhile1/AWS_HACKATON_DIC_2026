@@ -65,6 +65,33 @@ export function crearRequerimiento(payload) {
   })
 }
 
+export function proponerMatch(payload) {
+  return request('/api/matches/proponer', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function responderMatch(matchId, payload) {
+  return request(`/api/matches/${matchId}/responder`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function crearEmergencia(payload) {
+  return request('/api/emergencias', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function resolverEmergencia(emergenciaId) {
+  return request(`/api/emergencias/${emergenciaId}/resolver`, {
+    method: 'POST',
+  })
+}
+
 export function coordinarAccion(payload) {
   return request('/api/coordinar-accion', {
     method: 'POST',

@@ -68,6 +68,23 @@ function crearPinIcon(color, letter, inside = true) {
   })
 }
 
+function crearPinEmergenciaIcon() {
+  return L.divIcon({
+    className: 'nexovecinal-emergency-icon',
+    html: `
+      <div style="display:flex;flex-direction:column;align-items:center;">
+        <div class="emergency-pulse-pin" style="width:32px;height:32px;border-radius:9999px;background:#b91c1c;border:3px solid #fef2f2;display:flex;align-items:center;justify-content:center;color:#ffffff;font-weight:900;font-size:15px;font-family:'Plus Jakarta Sans',sans-serif;">
+          !
+        </div>
+        <div style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:8px solid #b91c1c;margin-top:-2px;"></div>
+      </div>
+    `,
+    iconSize: [32, 38],
+    iconAnchor: [16, 37],
+    popupAnchor: [0, -34],
+  })
+}
+
 function crearCentroIcon() {
   return L.divIcon({
     className: 'nexovecinal-center-icon',
@@ -99,6 +116,7 @@ function MapRecenter({ center }) {
 export default function MapaComunitario({
   comunidad,
   bedrockPlan,
+  matches = [],
   puntoBusqueda,
   radioMetros,
   onChangeRadio,
@@ -118,14 +136,44 @@ export default function MapaComunitario({
   const adultosMayores = comunidad?.adultos_mayores || []
   const comercios = comunidad?.comercios || []
   const solicitudes = useMemo(
-    () => (comunidad?.solicitudes_activas || []).filter((s) => s.estado === 'abierta'),
+    () =>
+      (comunidad?.solicitudes_activas || []).filter((s) =>
+        ['abierta', 'pendiente_aceptacion'].includes(s.estado)
+      ),
+    [comunidad]
+  )
+  const emergenciasActivas = useMemo(
+    () => (comunidad?.emergencias_activas || []).filter((e) => e.estado === 'activa'),
     [comunidad]
   )
 
   const rutas = useMemo(() => {
     const acciones = bedrockPlan?.acciones_recomendadas || []
-    return acciones.filter((a) => a.ruta_mapa && a.ruta_mapa.origen && a.ruta_mapa.destino)
-  }, [bedrockPlan])
+    return acciones
+      .filter((a) => a.ruta_mapa && a.ruta_mapa.origen && a.ruta_mapa.destino)
+      .map((a) => {
+        const match = matches.find((m) => m.accion_id === a.id)
+        const aceptado = match?.estado === 'aceptado'
+        const origen =
+          match && match.lat_origen != null && match.lng_origen != null
+            ? {
+                lat: match.lat_origen,
+                lng: match.lng_origen,
+                label: match.voluntario_nombre,
+              }
+            : a.ruta_mapa.origen
+        const dist = match ? match.distancia_metros : a.ruta_mapa.distancia_metros
+        return {
+          id: a.id,
+          origen,
+          destino: a.ruta_mapa.destino,
+          distancia_metros: dist,
+          pilar: a.ruta_mapa.pilar,
+          aceptado,
+          estadoMatch: match?.estado || 'sugerencia',
+        }
+      })
+  }, [bedrockPlan, matches])
 
   const conteos = useMemo(() => {
     const countIn = (list) =>
@@ -191,7 +239,10 @@ export default function MapaComunitario({
             Haz clic en cualquier calle para mover el punto de búsqueda o crear un requerimiento. En
             rango ({radioMetros} m): <strong>{conteos.voluntarios}</strong> voluntarios,{' '}
             <strong>{conteos.comercios}</strong> comercios, <strong>{conteos.mayores}</strong>{' '}
-            adultos mayores y <strong>{conteos.requerimientos}</strong> requerimientos.
+            adultos mayores y <strong>{conteos.requerimientos}</strong> requerimientos.{' '}
+            <strong className="text-rose-700">
+              {emergenciasActivas.length} emergencias visibles en general.
+            </strong>
           </p>
         </div>
 
@@ -270,10 +321,7 @@ export default function MapaComunitario({
               />
 
               {/* Punto de búsqueda seleccionado */}
-              <Marker
-                position={[puntoBusqueda.lat, puntoBusqueda.lng]}
-                icon={crearCentroIcon()}
-              >
+              <Marker position={[puntoBusqueda.lat, puntoBusqueda.lng]} icon={crearCentroIcon()}>
                 <Popup>
                   <div className="text-xs">
                     <p className="font-bold text-slate-900">Punto de búsqueda / incidente</p>
@@ -391,26 +439,51 @@ export default function MapaComunitario({
                 )
               })}
 
-              {/* Líneas punteadas conectando voluntario sugerido por Bedrock con destino */}
-              {rutas.map((accion) => {
-                const { origen, destino, distancia_metros, pilar: pilarRuta } = accion.ruta_mapa
-                const color = COLORES_RUTA[pilarRuta] || '#0f172a'
+              {/* Emergencias generales activas (SIEMPRE 100% visibles, sin atenuación por radio) */}
+              {emergenciasActivas.map((emg) => {
+                if (emg.lat == null || emg.lng == null) return null
+                return (
+                  <Marker
+                    key={emg.id}
+                    position={[emg.lat, emg.lng]}
+                    icon={crearPinEmergenciaIcon()}
+                  >
+                    <Popup>
+                      <div className="text-xs">
+                        <span className="inline-block rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                          EMERGENCIA GENERAL ({emg.etiqueta})
+                        </span>
+                        <p className="mt-1 font-bold text-slate-900">{emg.titulo}</p>
+                        <p className="text-slate-600">{emg.descripcion}</p>
+                        <p className="mt-0.5 font-medium text-rose-700">
+                          Visible para todo el barrio · {emg.direccion_ref}
+                        </p>
+                      </div>
+                    </Popup>
+                  </Marker>
+                )
+              })}
+
+              {/* Líneas conectando voluntario con destino: punteada (propuesta/pendiente) o sólida verde (match aceptado) */}
+              {rutas.map((ruta) => {
+                const color = ruta.aceptado ? '#059669' : COLORES_RUTA[ruta.pilar] || '#0f172a'
                 return (
                   <Polyline
-                    key={`ruta-${accion.id}`}
+                    key={`ruta-${ruta.id}`}
                     positions={[
-                      [origen.lat, origen.lng],
-                      [destino.lat, destino.lng],
+                      [ruta.origen.lat, ruta.origen.lng],
+                      [ruta.destino.lat, ruta.destino.lng],
                     ]}
                     pathOptions={{
                       color,
-                      weight: 3.5,
-                      dashArray: '8 8',
-                      opacity: 0.9,
+                      weight: ruta.aceptado ? 4.5 : 3.5,
+                      dashArray: ruta.aceptado ? undefined : '8 8',
+                      opacity: 0.92,
                     }}
                   >
                     <Tooltip permanent direction="center" className="font-sans text-[11px] font-bold">
-                      {distancia_metros} m · {origen.label}
+                      {ruta.aceptado ? '✓ Confirmado · ' : ''}
+                      {ruta.distancia_metros} m · {ruta.origen.label}
                     </Tooltip>
                   </Polyline>
                 )
@@ -430,11 +503,18 @@ export default function MapaComunitario({
               <span className="h-3 w-3 rounded-full bg-[#059669]" /> Comercios con comida (C)
             </span>
             <span className="inline-flex items-center gap-1.5 font-medium">
-              <span className="h-3 w-3 rounded-full bg-[#ea580c]" /> Requerimientos activos (R)
+              <span className="h-3 w-3 rounded-full bg-[#ea580c]" /> Requerimientos (R)
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-bold text-rose-700">
+              <span className="h-3 w-3 rounded-full bg-[#b91c1c] ring-2 ring-rose-300" /> Emergencia
+              General (!)
             </span>
             <span className="inline-flex items-center gap-1.5 font-medium">
-              <span className="inline-block w-5 border-t-2 border-dashed border-slate-700" /> Ruta
-              sugerida por Bedrock
+              <span className="inline-block w-5 border-t-2 border-dashed border-slate-700" /> Match
+              propuesto
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
+              <span className="inline-block w-5 border-t-2 border-emerald-600" /> Match aceptado
             </span>
           </div>
         </div>
@@ -543,7 +623,7 @@ export default function MapaComunitario({
             className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-orange-700 disabled:opacity-50"
           >
             <Send className="h-3.5 w-3.5" />
-            Guardar en Mapa y Emparejar ({radioMetros} m)
+            Guardar en Mapa y Proponer Match ({radioMetros} m)
           </button>
         </form>
       </div>

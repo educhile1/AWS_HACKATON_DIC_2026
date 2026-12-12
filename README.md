@@ -158,10 +158,12 @@ El script entrena el modelo ML si aún no existe, levanta FastAPI en `http://loc
 
 ## Endpoints de la API (`backend/main.py`)
 
-- `GET /api/estado-comunidad` — Estado completo de voluntarios, adultos mayores, comercios y solicitudes geolocalizadas.
+- `GET /api/estado-comunidad` — Estado completo de voluntarios, adultos mayores, comercios, solicitudes, matches y emergencias activas.
 - `POST /api/simular-copiloto` — Ejecuta SageMaker → filtrado Haversine (`lat`, `lng`, `radio_metros`) → Bedrock.
-- `POST /api/pedido-libre` — Clasifica texto informal en pilares dentro del `radio_metros` y genera plan de acción.
-- `POST /api/requerimientos` — Crea un requerimiento geolocalizado desde el mapa y dispara emparejamiento por cercanía.
+- `POST /api/pedido-libre` — Clasifica texto informal; si detecta emergencia la difunde en general, si no propone match dentro del `radio_metros`.
+- `POST /api/requerimientos` — Crea un requerimiento geolocalizado desde el mapa y dispara propuesta de match por cercanía.
+- `GET /api/matches` / `POST /api/matches/proponer` / `POST /api/matches/{id}/responder` — Flujo bilateral **Necesidad ↔ Aceptación** (con reasignación automática ante rechazo).
+- `GET /api/emergencias` / `POST /api/emergencias` / `POST /api/emergencias/{id}/resolver` — Difusión general inmediata de **robos, incendios, niños perdidos y animales perdidos** sin filtro de radio ni confirmación previa.
 - `POST /api/coordinar-accion` — Persiste la coordinación ejecutada en `comunidad_db.json`.
 
 ---

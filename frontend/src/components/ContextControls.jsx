@@ -236,6 +236,15 @@ export default function ContextControls({
               Usar ejemplo {idx + 1}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() =>
+              setTextoLibre('Urgente: se perdió un niño de 6 años con polera azul cerca de la plaza')
+            }
+            className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-left text-[11px] font-bold text-rose-700 transition hover:bg-rose-100"
+          >
+            Probar Emergencia General
+          </button>
         </div>
 
         <button

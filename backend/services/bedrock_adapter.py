@@ -1,8 +1,8 @@
 """Adaptador generativo prescriptivo simulando Amazon Bedrock.
 
 Transforma la salida numérica de `sagemaker_adapter.py` más el estado filtrado
-geográficamente de `comunidad_db.json` en planes humanos cálidos, emparejamientos
-concretos por cercanía real (Haversine) y rutas para el mapa comunitario.
+geográficamente de `comunidad_db.json` en planes humanos cálidos, matches
+bilaterales (necesidad <-> aceptación) y difusión general inmediata de emergencias.
 """
 
 from __future__ import annotations
@@ -18,11 +18,123 @@ from services.repository import calcular_distancia_metros
 BEDROCK_MODE = os.getenv("BEDROCK_MODE", "local").strip().lower()
 BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "anthropic.claude-3-5-sonnet-20240620-v1:0")
 
+CATALOGO_EMERGENCIAS: dict[str, dict[str, Any]] = {
+    "incendio": {
+        "tipo": "incendio",
+        "etiqueta": "Incendio / Fuego",
+        "titulo_base": "Alerta de incendio o fuga de gas en el sector",
+        "recomendaciones": [
+            "Llamar de inmediato a Bomberos (132) y despejar accesos del pasaje.",
+            "Cortar suministro eléctrico y de gas si es seguro hacerlo.",
+            "Alertar a vecinos colindantes y adultos mayores para evacuación preventiva.",
+        ],
+    },
+    "robo": {
+        "tipo": "robo",
+        "etiqueta": "Robo / Seguridad",
+        "titulo_base": "Alerta de robo o incidente de seguridad vecinal",
+        "recomendaciones": [
+            "Contactar a Carabineros (133) y Seguridad Municipal (1414).",
+            "Compartir descripción o dirección exacta por el canal vecinal sin exponerse.",
+            "Resguardar portones y revisar cámaras del pasaje si las hubiera.",
+        ],
+    },
+    "nino_perdido": {
+        "tipo": "nino_perdido",
+        "etiqueta": "Niño o niña perdido/a",
+        "titulo_base": "Alerta urgente: niño o niña extraviado/a en el barrio",
+        "recomendaciones": [
+            "Difundir características físicas, vestimenta y último punto visto a todo el barrio.",
+            "Revisar plazas, esquinas comerciales y paraderos cercanos de forma coordinada.",
+            "Dar aviso inmediato a Carabineros (133) si no aparece en los primeros minutos.",
+        ],
+    },
+    "animal_perdido": {
+        "tipo": "animal_perdido",
+        "etiqueta": "Animal / Mascota perdida",
+        "titulo_base": "Alerta vecinal: mascota extraviada en el sector",
+        "recomendaciones": [
+            "Compartir foto/descripción y sector exacto a toda la red vecinal.",
+            "Revisar patios abiertos, entradas de edificios y plazas cercanas.",
+            "Dejar punto de contacto para aviso directo en caso de avistamiento.",
+        ],
+    },
+}
+
+HABILIDADES_POR_PILAR: dict[str, list[str]] = {
+    "Cuidado Mayor": ["acompanamiento", "enfermeria", "compras", "farmacia"],
+    "Mesa Compartida": ["transporte_alimentos", "retiro_excedentes", "distribucion_alimentos", "logistica"],
+    "Manos del Barrio": ["gasfiteria", "reparaciones_hogar", "electricidad", "tutoria_escolar", "carpinteria"],
+}
+
 
 def _normalizar_texto(texto: str) -> str:
     """Convierte a minúsculas y elimina tildes para clasificación robusta."""
     sin_tildes = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode("ascii")
     return sin_tildes.lower().strip()
+
+
+def detectar_emergencia(texto: str) -> dict[str, Any] | None:
+    """Detecta si un mensaje corresponde a una emergencia de difusión general inmediata."""
+    norm = _normalizar_texto(texto)
+
+    patrones = [
+        ("incendio", ["incendio", "fuego", "humo", "llamas", "se quema", "quemando", "fuga de gas", "explosion"]),
+        ("robo", ["robo", "robaron", "asalto", "asaltaron", "portonazo", "ladron", "entraron a robar", "hurto"]),
+        (
+            "nino_perdido",
+            [
+                "nino perdido", "nina perdida", "se perdio un nino", "se perdio una nina",
+                "se perdio mi hijo", "se perdio mi hija", "menor extraviado", "bebe perdido",
+                "nino extraviado", "nina extraviada", "perdida de nino", "perdida de ninos",
+            ],
+        ),
+        (
+            "animal_perdido",
+            [
+                "perro perdido", "perra perdida", "gato perdido", "gata perdida", "mascota perdida",
+                "se perdio mi perro", "se perdio mi gato", "se escapo mi perro", "animal perdido",
+                "perro extraviado", "mascota extraviada",
+            ],
+        ),
+    ]
+
+    for tipo, keywords in patrones:
+        if any(kw in norm for kw in keywords):
+            meta = CATALOGO_EMERGENCIAS[tipo]
+            return {
+                "tipo": meta["tipo"],
+                "etiqueta": meta["etiqueta"],
+                "titulo": meta["titulo_base"],
+                "mensaje_difusion": (
+                    f"[ALERTA GENERAL - {meta['etiqueta'].upper()}] {texto.strip()} "
+                    f"Difundido a toda la red vecinal sin espera de confirmación."
+                ),
+                "recomendaciones_inmediatas": meta["recomendaciones"],
+            }
+
+    # Reglas compuestas adicionales para mayor cobertura en español coloquial
+    tiene_perdida = any(w in norm for w in ("perdio", "extravi", "desaparec", "perdida"))
+    if tiene_perdida and any(w in norm for w in ("nino", "nina", "hijo", "hija", "menor", "chiquit")):
+        meta = CATALOGO_EMERGENCIAS["nino_perdido"]
+        return {
+            "tipo": meta["tipo"],
+            "etiqueta": meta["etiqueta"],
+            "titulo": meta["titulo_base"],
+            "mensaje_difusion": f"[ALERTA GENERAL - {meta['etiqueta'].upper()}] {texto.strip()}",
+            "recomendaciones_inmediatas": meta["recomendaciones"],
+        }
+    if tiene_perdida and any(w in norm for w in ("perro", "perrito", "gato", "gatito", "mascota", "animal")):
+        meta = CATALOGO_EMERGENCIAS["animal_perdido"]
+        return {
+            "tipo": meta["tipo"],
+            "etiqueta": meta["etiqueta"],
+            "titulo": meta["titulo_base"],
+            "mensaje_difusion": f"[ALERTA GENERAL - {meta['etiqueta'].upper()}] {texto.strip()}",
+            "recomendaciones_inmediatas": meta["recomendaciones"],
+        }
+
+    return None
 
 
 def _distancia_hacia(
@@ -52,6 +164,7 @@ def _seleccionar_voluntario(
     excluir_ids: set[str] | None = None,
     target_lat: float | None = None,
     target_lng: float | None = None,
+    estricto_exclusion: bool = False,
 ) -> tuple[dict[str, Any] | None, int | None]:
     """Empareja al voluntario disponible con mayor afinidad y menor distancia real."""
     if not voluntarios:
@@ -60,6 +173,8 @@ def _seleccionar_voluntario(
     excluir = excluir_ids or set()
     candidatos = [v for v in voluntarios if v.get("disponible", True) and v.get("id") not in excluir]
     if not candidatos:
+        if estricto_exclusion:
+            return None, None
         candidatos = [v for v in voluntarios if v.get("disponible", True)] or voluntarios
     if not candidatos:
         return None, None
@@ -73,6 +188,25 @@ def _seleccionar_voluntario(
     elegido = min(candidatos, key=_puntaje)
     dist_exacta = _distancia_hacia(elegido, target_lat, target_lng)
     return elegido, dist_exacta
+
+
+def buscar_siguiente_voluntario(
+    pilar: str,
+    voluntarios_en_radio: list[dict[str, Any]],
+    excluir_ids: set[str],
+    target_lat: float | None = None,
+    target_lng: float | None = None,
+) -> tuple[dict[str, Any] | None, int | None]:
+    """Busca el siguiente voluntario disponible para reasignar un match rechazado."""
+    habilidades = HABILIDADES_POR_PILAR.get(pilar, ["acompanamiento", "compras"])
+    return _seleccionar_voluntario(
+        voluntarios_en_radio,
+        habilidades,
+        excluir_ids=excluir_ids,
+        target_lat=target_lat,
+        target_lng=target_lng,
+        estricto_exclusion=True,
+    )
 
 
 def _seleccionar_adulto_mayor(
@@ -121,7 +255,7 @@ def _construir_ruta_mapa(
     dist_exacta: int | None,
     pilar: str,
 ) -> dict[str, Any] | None:
-    """Construye la estructura `ruta_mapa` para trazar la línea punteada en Leaflet."""
+    """Construye la estructura `ruta_mapa` para trazar la línea en Leaflet."""
     if (
         vol is None
         or vol.get("lat") is None
@@ -163,10 +297,13 @@ def _tarjeta_sin_cobertura(
         "titulo": f"Sin voluntarios disponibles dentro de {radio_metros} m",
         "alerta_natural": (
             f"No se encontraron voluntarios disponibles en un radio de {radio_metros} m alrededor del punto "
-            f"seleccionado. Amplía el radio de búsqueda a 500 m o 1000 m para conectar con vecinos cercanos."
+            f"seleccionado. Amplía el radio de búsqueda a 500 m o 1000 m para proponer un match cercano."
         ),
         "prioridad": "alta",
         "probabilidad_origen": round(prob, 4),
+        "es_emergencia": False,
+        "requiere_aceptacion": True,
+        "estado_match": "sin_cobertura",
         "sin_cobertura": True,
         "voluntario_asignado": None,
         "destinatario_o_comercio": {
@@ -181,12 +318,12 @@ def _tarjeta_sin_cobertura(
         ),
         "mensaje_whatsapp": (
             f"Aviso de NexoVecinal: necesitamos apoyo de {pilar} en {dest_ubicacion}. "
-            f"Ampliando búsqueda a 1000 m para asignar un voluntario disponible."
+            f"Ampliando búsqueda a 1000 m para proponer match con un voluntario disponible."
         ),
         "canal_sugerido": "Ampliación de radio recomendada (500 m / 1000 m)",
         "pasos_rapidos": [
             "Seleccionar radio de 500 m o 1000 m en el mapa.",
-            "Reintentar emparejamiento automático por cercanía.",
+            "Proponer match automático por cercanía.",
         ],
         "ruta_mapa": None,
         "solicitud_id": None,
@@ -267,30 +404,29 @@ def _construir_tarjeta_cuidado_mayor(
         int(contexto.get("dias_sin_contacto_mayor", 1)),
     )
     sol_relacionada = next(
-        (s for s in solicitudes if s.get("estado") == "abierta" and s.get("pilar") == "Cuidado Mayor"),
+        (s for s in solicitudes if s.get("estado") in ("abierta", "pendiente_aceptacion") and s.get("pilar") == "Cuidado Mayor"),
         None,
     )
 
     if detalle_personalizado:
         alerta = (
             f"Solicitud vecinal de acompañamiento/cuidado en {dest_ubicacion}. "
-            f"{voluntario['nombre']} está a {dist_exacta} m en línea real y cuenta con "
-            f"{', '.join(voluntario.get('recursos', [])[:2])}."
+            f"{voluntario['nombre']} está a {dist_exacta} m y puede recibir la propuesta de match."
         )
         titulo = "Retiro de farmacia y acompañamiento prioritario"
         mensaje = (
             f"Hola {dest_nombre}, le escribe {voluntario['nombre']} de NexoVecinal (a {dist_exacta} m). "
-            f"Hoy paso a ayudarle con su pedido para que no tenga que salir. ¿Me confirma por aquí o la llamo en 5 minutos?"
+            f"Puedo pasar a ayudarle con su pedido para que no tenga que salir. ¿Confirmamos el horario?"
         )
     elif lluvia or temp <= 12:
         alerta = (
             f"Clima frío/lluvioso ({temp:.0f}°C) y {dias} días sin contacto con {dest_nombre}. "
-            f"Visita preventiva sugerida con voluntario a {dist_exacta} m."
+            f"Visita preventiva sugerida con {voluntario['nombre']} (a {dist_exacta} m), sujeta a aceptación."
         )
         titulo = f"Acompañamiento preventivo por clima para {dest_nombre}"
         mensaje = (
             f"Hola {dest_nombre}, soy {voluntario['nombre']} del barrio (estoy a {dist_exacta} m). "
-            f"Como está lloviendo y hace frío, puedo pasar a las 17:30 hrs con sus compras y revisar que esté bien. ¿Le acomoda?"
+            f"Como está lloviendo y hace frío, puedo pasar a las 17:30 hrs con sus compras. ¿Le acomoda?"
         )
     else:
         alerta = (
@@ -310,6 +446,9 @@ def _construir_tarjeta_cuidado_mayor(
         "alerta_natural": alerta,
         "prioridad": "alta" if prob >= 0.70 or lluvia or dias >= 4 else "media",
         "probabilidad_origen": round(prob, 4),
+        "es_emergencia": False,
+        "requiere_aceptacion": True,
+        "estado_match": "sin_proponer",
         "voluntario_asignado": _formatear_voluntario(voluntario, dist_exacta),
         "destinatario_o_comercio": {
             "nombre": dest_nombre,
@@ -323,11 +462,11 @@ def _construir_tarjeta_cuidado_mayor(
             f"y domina {', '.join(voluntario['habilidades'][:3])}."
         ),
         "mensaje_whatsapp": mensaje,
-        "canal_sugerido": "WhatsApp (Letra clara) / Llamada breve",
+        "canal_sugerido": "Match bilateral + WhatsApp (Letra clara)",
         "pasos_rapidos": [
-            f"Enviar mensaje de confirmación a {dest_nombre}.",
-            f"Coordinar salida de {voluntario['nombre']} ({dist_exacta} m de recorrido).",
-            "Marcar visita realizada para reiniciar contador de contacto.",
+            f"Proponer match a {voluntario['nombre']}.",
+            "Esperar aceptación de la contraparte (o reasignar al instante).",
+            "Confirmar visita y aviso en letra clara.",
         ],
         "ruta_mapa": _construir_ruta_mapa(
             voluntario, dest_nombre, dest_lat, dest_lng, dist_exacta, "Cuidado Mayor"
@@ -350,11 +489,10 @@ def _construir_tarjetas_mesa_compartida(
     comercios = estado_comunidad.get("comercios", [])
     solicitudes = estado_comunidad.get("solicitudes_activas", [])
     sol_relacionada = next(
-        (s for s in solicitudes if s.get("estado") == "abierta" and s.get("pilar") == "Mesa Compartida"),
+        (s for s in solicitudes if s.get("estado") in ("abierta", "pendiente_aceptacion") and s.get("pilar") == "Mesa Compartida"),
         None,
     )
 
-    # Si el usuario creó o marcó un punto específico en el mapa, conectamos con ese punto
     if punto_referencia and punto_referencia.get("lat") is not None:
         dest_lat = float(punto_referencia["lat"])
         dest_lng = float(punto_referencia["lng"])
@@ -390,10 +528,13 @@ def _construir_tarjetas_mesa_compartida(
                 "titulo": f"Coordinación alimentaria en {dest_ubicacion}",
                 "alerta_natural": (
                     f"Requerimiento alimentario activo en {dest_ubicacion}. "
-                    f"{vol_trans['nombre']} está a {dist_exacta} m para retiro y distribución rápida."
+                    f"{vol_trans['nombre']} está a {dist_exacta} m para confirmar retiro/entrega."
                 ),
                 "prioridad": "alta",
                 "probabilidad_origen": round(prob, 4),
+                "es_emergencia": False,
+                "requiere_aceptacion": True,
+                "estado_match": "sin_proponer",
                 "voluntario_asignado": _formatear_voluntario(vol_trans, dist_exacta),
                 "destinatario_o_comercio": {
                     "nombre": dest_nombre,
@@ -407,13 +548,13 @@ def _construir_tarjetas_mesa_compartida(
                     f"{', '.join(vol_trans.get('recursos', [])[:2])}."
                 ),
                 "mensaje_whatsapp": (
-                    f"Hola {vol_trans['nombre']}, tenemos un requerimiento de Mesa Compartida en {dest_ubicacion} "
-                    f"(a {dist_exacta} m de ti): «{detalle_personalizado or dest_detalle}». ¿Puedes cubrir el retiro/entrega?"
+                    f"Hola {vol_trans['nombre']}, tenemos un match propuesto de Mesa Compartida en {dest_ubicacion} "
+                    f"(a {dist_exacta} m de ti): «{detalle_personalizado or dest_detalle}». ¿Aceptas cubrirlo?"
                 ),
-                "canal_sugerido": "WhatsApp rápido de coordinación logística",
+                "canal_sugerido": "Match bilateral + WhatsApp logístico",
                 "pasos_rapidos": [
-                    f"Confirmar disponibilidad de {vol_trans['nombre']} ({dist_exacta} m).",
-                    f"Realizar entrega/retiro en {dest_ubicacion}.",
+                    f"Proponer match a {vol_trans['nombre']} ({dist_exacta} m).",
+                    "Confirmar aceptación de retiro y entrega.",
                 ],
                 "ruta_mapa": _construir_ruta_mapa(
                     vol_trans, dest_nombre, dest_lat, dest_lng, dist_exacta, "Mesa Compartida"
@@ -472,6 +613,9 @@ def _construir_tarjetas_mesa_compartida(
             ),
             "prioridad": "alta" if prob >= 0.65 else "media",
             "probabilidad_origen": round(prob, 4),
+            "es_emergencia": False,
+            "requiere_aceptacion": True,
+            "estado_match": "sin_proponer",
             "voluntario_asignado": _formatear_voluntario(vol_transporte, dist_1),
             "destinatario_o_comercio": {
                 "nombre": com_1["nombre"],
@@ -487,12 +631,12 @@ def _construir_tarjetas_mesa_compartida(
             "mensaje_whatsapp": (
                 f"Hola {vol_transporte['nombre']}, alerta rápida de Mesa Compartida: {com_1['encargado']} de "
                 f"{com_1['nombre']} ({com_1['direccion_ref']}, a {dist_1} m de ti) tiene {com_1['excedente_habitual']} "
-                f"para retirar antes de las {com_1['horario_cierre']}. ¿Puedes pasar hacia {com_1['destino_sugerido']}?"
+                f"para retirar antes de las {com_1['horario_cierre']}. ¿Aceptas el retiro?"
             ),
-            "canal_sugerido": "WhatsApp rápido de coordinación logística",
+            "canal_sugerido": "Match bilateral + WhatsApp logístico",
             "pasos_rapidos": [
-                f"Confirmar stock disponible con {com_1['encargado']}.",
-                f"Retirar excedente con {vol_transporte['nombre']} ({dist_1} m) antes de las {com_1['horario_cierre']}.",
+                f"Enviar propuesta de match a {vol_transporte['nombre']}.",
+                f"Confirmar aceptación antes de las {com_1['horario_cierre']}.",
                 f"Entregar en {com_1['destino_sugerido']}.",
             ],
             "ruta_mapa": _construir_ruta_mapa(
@@ -529,6 +673,9 @@ def _construir_tarjetas_mesa_compartida(
                     ),
                     "prioridad": "media",
                     "probabilidad_origen": round(prob, 4),
+                    "es_emergencia": False,
+                    "requiere_aceptacion": True,
+                    "estado_match": "sin_proponer",
                     "voluntario_asignado": _formatear_voluntario(vol_distribucion, dist_2),
                     "destinatario_o_comercio": {
                         "nombre": com_2["nombre"],
@@ -543,12 +690,12 @@ def _construir_tarjetas_mesa_compartida(
                     ),
                     "mensaje_whatsapp": (
                         f"Hola {vol_distribucion['nombre']}, en {com_2['nombre']} (a {dist_2} m) quedan "
-                        f"{com_2['excedente_habitual']} para retirar antes de las {com_2['horario_cierre']}. ¿Lo coordinamos?"
+                        f"{com_2['excedente_habitual']} antes de las {com_2['horario_cierre']}. ¿Aceptas coordinarlo?"
                     ),
-                    "canal_sugerido": "WhatsApp grupal Red Alimentaria",
+                    "canal_sugerido": "Match bilateral + WhatsApp Red Alimentaria",
                     "pasos_rapidos": [
-                        f"Avisar a {com_2['encargado']} el retiro vecinal.",
-                        f"Distribuir cajones en {com_2['destino_sugerido']}.",
+                        f"Proponer match a {vol_distribucion['nombre']}.",
+                        f"Distribuir cajones en {com_2['destino_sugerido']} tras aceptación.",
                     ],
                     "ruta_mapa": _construir_ruta_mapa(
                         vol_distribucion,
@@ -579,7 +726,7 @@ def _construir_tarjetas_manos_barrio(
     voluntarios = estado_comunidad.get("voluntarios", [])
     solicitudes = estado_comunidad.get("solicitudes_activas", [])
     sol_relacionada = next(
-        (s for s in solicitudes if s.get("estado") == "abierta" and s.get("pilar") == "Manos del Barrio"),
+        (s for s in solicitudes if s.get("estado") in ("abierta", "pendiente_aceptacion") and s.get("pilar") == "Manos del Barrio"),
         None,
     )
 
@@ -638,7 +785,7 @@ def _construir_tarjetas_manos_barrio(
             )
             mensaje = (
                 f"Hola {vol_oficio['nombre']}, un vecino en {dest_ubicacion} necesita apoyo con: "
-                f"«{detalle_personalizado}». Estás a {dist_oficio} m y cuentas con tu equipo. ¿Puedes pasar hoy?"
+                f"«{detalle_personalizado}». Estás a {dist_oficio} m. ¿Aceptas tomar este apoyo?"
             )
         elif lluvia:
             titulo = "Revisión preventiva de filtraciones y llaves por lluvia"
@@ -647,8 +794,8 @@ def _construir_tarjetas_manos_barrio(
                 f"{dist_oficio} m de {dest_ubicacion} para revisión preventiva."
             )
             mensaje = (
-                f"Hola {vol_oficio['nombre']}, por la lluvia de hoy el modelo anticipa reparaciones "
-                f"preventivas en {dest_ubicacion} (a {dist_oficio} m de ti). ¿Tienes 30 min para revisar la fuga?"
+                f"Hola {vol_oficio['nombre']}, por la lluvia de hoy proponemos match preventivo en {dest_ubicacion} "
+                f"(a {dist_oficio} m de ti). ¿Confirmas disponibilidad de 30 min?"
             )
         else:
             titulo = "Arreglo domiciliario y préstamo de herramientas"
@@ -658,7 +805,7 @@ def _construir_tarjetas_manos_barrio(
             )
             mensaje = (
                 f"Hola {vol_oficio['nombre']}, tenemos solicitud abierta en Manos del Barrio en {dest_ubicacion} "
-                f"(a {dist_oficio} m). ¿Agendamos una hora esta mañana?"
+                f"(a {dist_oficio} m). ¿Aceptas agendar una hora esta mañana?"
             )
 
         tarjetas.append(
@@ -669,6 +816,9 @@ def _construir_tarjetas_manos_barrio(
                 "alerta_natural": alerta,
                 "prioridad": "alta" if prob >= 0.70 or detalle_personalizado else "media",
                 "probabilidad_origen": round(prob, 4),
+                "es_emergencia": False,
+                "requiere_aceptacion": True,
+                "estado_match": "sin_proponer",
                 "voluntario_asignado": _formatear_voluntario(vol_oficio, dist_oficio),
                 "destinatario_o_comercio": {
                     "nombre": dest_nombre,
@@ -682,10 +832,10 @@ def _construir_tarjetas_manos_barrio(
                     f"vive a {dist_oficio} m exactos de {dest_ubicacion} y aporta {', '.join(vol_oficio['recursos'][:2])}."
                 ),
                 "mensaje_whatsapp": mensaje,
-                "canal_sugerido": "WhatsApp directo (Banco de Tiempo)",
+                "canal_sugerido": "Match bilateral + WhatsApp (Banco de Tiempo)",
                 "pasos_rapidos": [
-                    f"Confirmar horario en {dest_ubicacion}.",
-                    f"Registrar horas aportadas por {vol_oficio['nombre']} ({dist_oficio} m).",
+                    f"Proponer match a {vol_oficio['nombre']}.",
+                    f"Confirmar horario con {dest_nombre} tras aceptación.",
                 ],
                 "ruta_mapa": _construir_ruta_mapa(
                     vol_oficio, dest_nombre, dest_lat, dest_lng, dist_oficio, "Manos del Barrio"
@@ -716,6 +866,9 @@ def _construir_tarjetas_manos_barrio(
                     ),
                     "prioridad": "alta" if prob >= 0.70 else "media",
                     "probabilidad_origen": round(prob, 4),
+                    "es_emergencia": False,
+                    "requiere_aceptacion": True,
+                    "estado_match": "sin_proponer",
                     "voluntario_asignado": _formatear_voluntario(vol_tutor, dist_tutor),
                     "destinatario_o_comercio": {
                         "nombre": "Estudiantes y familias de Villa Esperanza",
@@ -729,13 +882,13 @@ def _construir_tarjetas_manos_barrio(
                         f"y cuenta con notebook, impresora y guías."
                     ),
                     "mensaje_whatsapp": (
-                        f"Hola {vol_tutor['nombre']}, se abrió bloque de tutoría escolar para hoy en {dest_ubicacion} "
-                        f"(a {dist_tutor} m). ¿Confirmamos a las 11:30 hrs?"
+                        f"Hola {vol_tutor['nombre']}, se propone bloque de tutoría escolar hoy en {dest_ubicacion} "
+                        f"(a {dist_tutor} m). ¿Aceptas confirmar a las 11:30 hrs?"
                     ),
-                    "canal_sugerido": "WhatsApp comunitario + cartel de sede",
+                    "canal_sugerido": "Match bilateral + WhatsApp comunitario",
                     "pasos_rapidos": [
-                        "Confirmar asistencia de estudiantes inscritos.",
-                        "Dejar disponible inventario de préstamo de herramientas y artículos médicos.",
+                        f"Proponer match a {vol_tutor['nombre']}.",
+                        "Confirmar asistencia de estudiantes tras aceptación.",
                     ],
                     "ruta_mapa": _construir_ruta_mapa(
                         vol_tutor,
@@ -790,7 +943,7 @@ def _construir_resumen_ejecutivo(
     resumen = (
         f"El motor predictivo detectó prioridad {urgencia.split(' — ')[0].lower()} "
         f"(índice {indice}/100) con foco principal en {dominante}. "
-        f"Se proponen {num_acciones} acciones concretas{cobertura_txt}"
+        f"Se proponen {num_acciones} matches bilaterales listos para confirmación{cobertura_txt}"
     )
     return resumen, urgencia
 
@@ -814,7 +967,7 @@ def generar_plan_comunitario(
     #     prompt = (
     #         "Eres NexoVecinal AI, copiloto comunitario cálido y práctico. "
     #         "Convierte estas probabilidades de SageMaker y este estado de barrio filtrado por radio "
-    #         "en acciones con emparejamiento de voluntarios y mensajes cortos de WhatsApp.\n"
+    #         "en propuestas de match bilateral (necesidad <-> aceptación).\n"
     #         f"Predicción: {json.dumps(prediccion, ensure_ascii=False)}\n"
     #         f"Contexto: {json.dumps(contexto, ensure_ascii=False)}\n"
     #         f"Comunidad en radio: {json.dumps(estado_comunidad, ensure_ascii=False)}"
@@ -824,7 +977,6 @@ def generar_plan_comunitario(
     #         messages=[{"role": "user", "content": [{"text": prompt}]}],
     #         inferenceConfig={"maxTokens": 1200, "temperature": 0.3},
     #     )
-    #     # Parsear response["output"]["message"]["content"][0]["text"] en JSON estructurado
     # -------------------------------------------------------------------------
 
     motor = (
@@ -902,7 +1054,89 @@ def interpretar_pedido_libre(
     radio_metros: int = 500,
     pilar_forzado: str | None = None,
 ) -> dict[str, Any]:
-    """Interpreta lenguaje natural, filtra por cercanía real y genera plan con rutas."""
+    """Interpreta lenguaje natural: si es emergencia difunde en general; si no, genera match."""
+    if pilar_forzado is None:
+        emergencia = detectar_emergencia(texto)
+        if emergencia is not None:
+            ubicacion = (
+                punto_referencia.get("direccion_ref")
+                if punto_referencia and punto_referencia.get("direccion_ref")
+                else "Sector del barrio"
+            )
+            dest_lat = punto_referencia.get("lat") if punto_referencia else None
+            dest_lng = punto_referencia.get("lng") if punto_referencia else None
+
+            sagemaker_raw = {
+                "endpoint_simulado": "sagemaker-nexovecinal-emergency-bypass-v1",
+                "modelo": "Detector de Emergencias Comunitarias (Difusión General)",
+                "latencia_ms": 2.1,
+                "prob_asistencia_mayor": 0.92 if emergencia["tipo"] == "nino_perdido" else 0.45,
+                "prob_excedente_alimentos": 0.05,
+                "prob_demanda_oficios": 0.35,
+                "indice_prioridad_global": 99.0,
+                "categoria_dominante": "Emergencia General",
+                "umbral_activacion": 0.45,
+                "pilares_activados": ["Emergencia General"],
+                "input_features": {"longitud_texto": len(texto), "tipo_emergencia": emergencia["tipo"]},
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+
+            tarjeta_emergencia = {
+                "id": f"act-emg-{uuid.uuid4().hex[:6]}",
+                "pilar": "Emergencia General",
+                "titulo": f"{emergencia['etiqueta']}: Difusión inmediata a todo el barrio",
+                "alerta_natural": (
+                    f"Excepción de emergencia detectada ({emergencia['etiqueta']}). "
+                    f"Publicada en difusión general para todo el barrio sin esperar match ni aceptación."
+                ),
+                "prioridad": "crítica",
+                "probabilidad_origen": 0.99,
+                "es_emergencia": True,
+                "requiere_aceptacion": False,
+                "difusion": "general",
+                "tipo_emergencia": emergencia["tipo"],
+                "voluntario_asignado": None,
+                "destinatario_o_comercio": {
+                    "nombre": "Toda la red vecinal (Difusión General)",
+                    "detalle": texto.strip(),
+                    "ubicacion": ubicacion,
+                    "lat": dest_lat,
+                    "lng": dest_lng,
+                },
+                "justificacion_emparejamiento": (
+                    "Protocolo de excepción: robos, incendios, niños perdidos y animales perdidos "
+                    "se visibilizan inmediatamente a toda la comunidad sin filtro de radio ni confirmación previa."
+                ),
+                "mensaje_whatsapp": emergencia["mensaje_difusion"],
+                "canal_sugerido": "Alerta General Vecinal (Todo el barrio)",
+                "pasos_rapidos": emergencia["recomendaciones_inmediatas"],
+                "ruta_mapa": None,
+                "solicitud_id": None,
+            }
+
+            bedrock_plan = {
+                "motor": "bedrock-local-prescriptivo-v1 (Protocolo Emergencia General)",
+                "modo": "local",
+                "resumen_ejecutivo": (
+                    f"ALERTA GENERAL ({emergencia['etiqueta']}): difundida de inmediato a todo el barrio "
+                    f"sin requerir aceptación previa ni restricción de radio."
+                ),
+                "nivel_urgencia": "Crítica — Difusión general inmediata",
+                "acciones_recomendadas": [tarjeta_emergencia],
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+
+            return {
+                "texto_original": texto,
+                "tipo_mensaje": f"Emergencia General ({emergencia['etiqueta']})",
+                "es_emergencia": True,
+                "requiere_aceptacion": False,
+                "emergencia_detectada": emergencia,
+                "pilares_detectados": ["Emergencia General"],
+                "sagemaker_raw": sagemaker_raw,
+                "bedrock_plan": bedrock_plan,
+            }
+
     norm = _normalizar_texto(texto)
 
     keywords_mayor = [
@@ -1037,17 +1271,17 @@ def interpretar_pedido_libre(
     resumen = (
         f"Pedido interpretado como {tipo_mensaje.lower()} en {len(pilares_detectados)} "
         f"{'pilar' if len(pilares_detectados) == 1 else 'pilares'}: {', '.join(pilares_detectados)}. "
-        f"Búsqueda ejecutada en radio de {radio_metros} m ({vol_count} voluntarios en rango)."
+        f"Propuestas de match generadas en radio de {radio_metros} m ({vol_count} voluntarios en rango)."
     )
 
     bedrock_plan = {
-        "motor": "bedrock-local-prescriptivo-v1 (NLU + Haversine)",
+        "motor": "bedrock-local-prescriptivo-v1 (NLU + Match Bilateral)",
         "modo": "local",
         "resumen_ejecutivo": resumen,
         "nivel_urgencia": (
-            "Alta — Atención coordinada multi-pilar"
+            "Alta — Match multi-pilar pendiente de aceptación"
             if len(pilares_detectados) > 1
-            else "Media — Atención vecinal activa"
+            else "Media — Match listo para aceptación"
         ),
         "acciones_recomendadas": acciones,
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -1056,6 +1290,9 @@ def interpretar_pedido_libre(
     return {
         "texto_original": texto,
         "tipo_mensaje": tipo_mensaje,
+        "es_emergencia": False,
+        "requiere_aceptacion": True,
+        "emergencia_detectada": None,
         "pilares_detectados": pilares_detectados,
         "sagemaker_raw": sagemaker_raw,
         "bedrock_plan": bedrock_plan,

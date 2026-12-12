@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertCircle } from 'lucide-react'
+import BandejaMatches from './components/BandejaMatches'
 import BedrockCopilot from './components/BedrockCopilot'
 import CommunityDirectory from './components/CommunityDirectory'
 import ContextControls from './components/ContextControls'
+import EmergenciasBanner from './components/EmergenciasBanner'
 import Header from './components/Header'
 import MapaComunitario from './components/MapaComunitario'
 import SageMakerCard from './components/SageMakerCard'
 import ScenarioBar from './components/ScenarioBar'
 import { ESCENARIOS_DEMO } from './data/escenarios'
 import {
-  coordinarAccion,
+  crearEmergencia,
   crearRequerimiento,
   enviarPedidoLibre,
   getEstadoComunidad,
+  proponerMatch,
+  resolverEmergencia,
+  responderMatch,
   simularCopiloto,
 } from './services/api'
 
@@ -32,8 +37,9 @@ export default function App() {
   const [bedrockPlan, setBedrockPlan] = useState(null)
   const [pedidoMetadata, setPedidoMetadata] = useState(null)
   const [comunidad, setComunidad] = useState(null)
-  const [coordinatedIds, setCoordinatedIds] = useState({})
-  const [coordinatingId, setCoordinatingId] = useState(null)
+  const [proposingAccionId, setProposingAccionId] = useState(null)
+  const [respondingMatchId, setRespondingMatchId] = useState(null)
+  const [statusNotice, setStatusNotice] = useState(null)
   const [loading, setLoading] = useState(false)
   const [backendOnline, setBackendOnline] = useState(false)
   const [error, setError] = useState(null)
@@ -108,6 +114,7 @@ export default function App() {
   const handleEnviarPedidoLibre = async (texto) => {
     setLoading(true)
     setError(null)
+    setStatusNotice(null)
     setActiveScenarioId(null)
     try {
       const data = await enviarPedidoLibre(texto, {
@@ -123,6 +130,11 @@ export default function App() {
         tipo_mensaje: data.tipo_mensaje,
         pilares_detectados: data.pilares_detectados,
       })
+      if (data.es_emergencia) {
+        setStatusNotice(
+          'Emergencia detectada: publicada en difusión general para todo el barrio sin requerir match.'
+        )
+      }
       if (data.estado_comunidad) {
         setComunidad(data.estado_comunidad)
       }
@@ -137,6 +149,7 @@ export default function App() {
   const handleCrearRequerimiento = async (payload) => {
     setLoading(true)
     setError(null)
+    setStatusNotice(null)
     setActiveScenarioId(null)
     try {
       const data = await crearRequerimiento(payload)
@@ -158,31 +171,100 @@ export default function App() {
     }
   }
 
-  const handleCoordinar = async (accion) => {
-    setCoordinatingId(accion.id)
+  const handleProponerMatch = async (accion) => {
+    if (!accion.voluntario_asignado) return
+    setProposingAccionId(accion.id)
     setError(null)
+    setStatusNotice(null)
     try {
-      const res = await coordinarAccion({
+      const vol = accion.voluntario_asignado
+      const dest = accion.destinatario_o_comercio || {}
+      const res = await proponerMatch({
         accion_id: accion.id,
         solicitud_id: accion.solicitud_id,
         pilar: accion.pilar,
         titulo: accion.titulo,
-        voluntario_id: accion.voluntario_asignado?.id,
-        voluntario_nombre: accion.voluntario_asignado?.nombre || 'Voluntario asignado',
-        destinatario: accion.destinatario_o_comercio?.nombre || 'Vecino/a',
-        mensaje_enviado: accion.mensaje_whatsapp,
-        canal: accion.canal_sugerido || 'WhatsApp',
+        voluntario_id: vol.id,
+        voluntario_nombre: vol.nombre,
+        voluntario_telefono: vol.telefono || '',
+        destinatario: dest.nombre || 'Vecino/a',
+        direccion_ref: dest.ubicacion || 'Barrio',
+        distancia_metros: vol.distancia_metros || 0,
+        mensaje_propuesto: accion.mensaje_whatsapp || '',
+        lat_origen: vol.lat,
+        lng_origen: vol.lng,
+        lat_destino: dest.lat,
+        lng_destino: dest.lng,
       })
-      setCoordinatedIds((prev) => ({ ...prev, [accion.id]: true }))
       if (res.estado_comunidad) {
         setComunidad(res.estado_comunidad)
       }
+      setStatusNotice(res.mensaje)
     } catch (err) {
-      setError(`No se pudo activar la coordinación: ${err.message}`)
+      setError(`No se pudo proponer el match: ${err.message}`)
     } finally {
-      setCoordinatingId(null)
+      setProposingAccionId(null)
     }
   }
+
+  const handleResponderMatch = async (matchId, decision) => {
+    setRespondingMatchId(matchId)
+    setError(null)
+    setStatusNotice(null)
+    try {
+      const res = await responderMatch(matchId, {
+        decision,
+        reasignar_automaticamente: true,
+        radio_metros: Math.max(radioMetros, 500),
+      })
+      if (res.estado_comunidad) {
+        setComunidad(res.estado_comunidad)
+      }
+      setStatusNotice(res.mensaje)
+    } catch (err) {
+      setError(`No se pudo responder el match: ${err.message}`)
+    } finally {
+      setRespondingMatchId(null)
+    }
+  }
+
+  const handleCrearEmergencia = async (payload) => {
+    setLoading(true)
+    setError(null)
+    setStatusNotice(null)
+    try {
+      const res = await crearEmergencia(payload)
+      if (res.estado_comunidad) {
+        setComunidad(res.estado_comunidad)
+      }
+      setStatusNotice(
+        `Alerta general publicada (${res.emergencia.etiqueta}): visible para todo el barrio sin espera de match.`
+      )
+    } catch (err) {
+      setError(`No se pudo publicar la emergencia: ${err.message}`)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleResolverEmergencia = async (emergenciaId) => {
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await resolverEmergencia(emergenciaId)
+      if (res.estado_comunidad) {
+        setComunidad(res.estado_comunidad)
+      }
+      setStatusNotice(res.mensaje)
+    } catch (err) {
+      setError(`No se pudo marcar la emergencia como controlada: ${err.message}`)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const matches = comunidad?.matches || []
+  const emergencias = comunidad?.emergencias_activas || []
 
   return (
     <div className={`min-h-screen bg-amber-50/40 pb-12 ${easyRead ? 'easy-read' : ''}`}>
@@ -201,6 +283,20 @@ export default function App() {
           </div>
         )}
 
+        {statusNotice && (
+          <div className="mb-5 rounded-2xl border border-sky-300 bg-sky-50 px-4 py-2.5 text-xs font-bold text-sky-900 sm:text-sm">
+            {statusNotice}
+          </div>
+        )}
+
+        <EmergenciasBanner
+          emergencias={emergencias}
+          puntoBusqueda={puntoBusqueda}
+          onCrearEmergencia={handleCrearEmergencia}
+          onResolverEmergencia={handleResolverEmergencia}
+          loading={loading}
+        />
+
         <ScenarioBar
           activeScenarioId={activeScenarioId}
           onSelectScenario={handleSelectScenario}
@@ -210,6 +306,7 @@ export default function App() {
         <MapaComunitario
           comunidad={comunidad}
           bedrockPlan={bedrockPlan}
+          matches={matches}
           puntoBusqueda={puntoBusqueda}
           radioMetros={radioMetros}
           onChangeRadio={handleChangeRadio}
@@ -232,14 +329,21 @@ export default function App() {
             <SageMakerCard sagemakerRaw={sagemakerRaw} />
           </div>
 
-          {/* Columna Derecha: Copiloto Bedrock + Directorio */}
+          {/* Columna Derecha: Copiloto Bedrock + Bandeja Match Bilateral + Directorio */}
           <div className="lg:col-span-7">
             <BedrockCopilot
               bedrockPlan={bedrockPlan}
-              coordinatedIds={coordinatedIds}
-              onCoordinar={handleCoordinar}
-              coordinatingId={coordinatingId}
+              matches={matches}
+              onProponerMatch={handleProponerMatch}
+              onResponderMatch={handleResponderMatch}
+              proposingAccionId={proposingAccionId}
+              respondingMatchId={respondingMatchId}
               pedidoMetadata={pedidoMetadata}
+            />
+            <BandejaMatches
+              matches={matches}
+              onResponderMatch={handleResponderMatch}
+              respondingMatchId={respondingMatchId}
             />
             <CommunityDirectory comunidad={comunidad} />
           </div>
