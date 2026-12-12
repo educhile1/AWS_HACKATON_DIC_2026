@@ -337,6 +337,38 @@ class ConfirmarEmergenciaRequest(BaseModel):
     usuario_nombre: str | None = Field(default=None, max_length=120)
 
 
+class NuevaOfertaTrabajoRequest(BaseModel):
+    """Pequeña oferta de trabajo vecinal con pago estimado."""
+
+    titulo: str = Field(..., min_length=4, max_length=160)
+    descripcion: str = Field(default="", max_length=600)
+    categoria: Literal[
+        "limpieza_canaletas",
+        "cuidado_ninos",
+        "clases_tutorias",
+        "mandados_hogar",
+        "jardineria",
+        "otros",
+    ] = "otros"
+    pago_estimado: int = Field(default=0, ge=0, le=5_000_000)
+    modalidad_pago: Literal["monto_fijo", "por_hora", "conversable"] = "monto_fijo"
+    direccion_ref: str = Field(default="Sector del barrio", max_length=180)
+    lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    lng: float | None = Field(default=None, ge=-180.0, le=180.0)
+    publicado_por_id: str | None = None
+    publicado_por_nombre: str = Field(default="Vecino/a del barrio", max_length=120)
+
+
+class PostularTrabajoRequest(BaseModel):
+    """Postulación a una oferta de trabajo vecinal."""
+
+    postulante_id: str | None = None
+    postulante_nombre: str = Field(default="Vecino/a del barrio", min_length=2, max_length=120)
+    mensaje_postulacion: str | None = Field(default=None, max_length=300)
+    lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    lng: float | None = Field(default=None, ge=-180.0, le=180.0)
+
+
 def _es_ofertante_o_voluntario_match(
     match_obj: dict[str, Any],
     usuario: dict[str, Any] | None,
@@ -486,6 +518,7 @@ def resumen_export_aws() -> dict[str, Any]:
         "adultos_mayores": len(estado.get("adultos_mayores", [])),
         "comercios": len(estado.get("comercios", [])),
         "ofertas_alimentos": len(estado.get("ofertas_alimentos", [])),
+        "ofertas_trabajo": len(estado.get("ofertas_trabajo", [])),
         "solicitudes": len(estado.get("solicitudes_activas", [])),
         "matches": len(estado.get("matches", [])),
         "calificaciones": len(estado.get("calificaciones", [])),
@@ -560,6 +593,105 @@ def guardar_usuario(payload: UsuarioPerfilRequest) -> dict[str, Any]:
         "status": "ok",
         "token": token,
         "usuario": _sanitizar_usuario(usuario),
+        "estado_comunidad": repo.obtener_estado_publico(),
+    }
+
+
+@app.get("/api/usuarios/{usuario_id}/historial")
+def obtener_historial_usuario(usuario_id: str) -> dict[str, Any]:
+    """Retorna reseñas recibidas, métricas de confianza y actividad histórica del vecino."""
+    try:
+        return repo.obtener_historial_usuario(usuario_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+# --- Micro-Trabajos Vecinales con Pago Estimado ---
+
+
+@app.get("/api/trabajos")
+def listar_trabajos(
+    lat: float | None = None,
+    lng: float | None = None,
+    radio_metros: int | None = None,
+) -> dict[str, Any]:
+    """Lista oportunidades de trabajo vecinales ordenadas por disponibilidad y cercanía."""
+    ofertas = repo.listar_ofertas_trabajo(lat=lat, lng=lng, radio_metros=radio_metros)
+    return {"trabajos": ofertas, "total": len(ofertas)}
+
+
+@app.post("/api/trabajos")
+async def publicar_trabajo(
+    payload: NuevaOfertaTrabajoRequest,
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
+    """Publica una oportunidad de trabajo georreferenciada con pago estimado."""
+    lat_res, lng_res = _resolver_coordenadas(payload.lat, payload.lng)
+    pub_id = usuario_auth["id"] if usuario_auth else payload.publicado_por_id
+    pub_nombre = usuario_auth["nombre"] if usuario_auth else payload.publicado_por_nombre
+
+    oferta = repo.registrar_oferta_trabajo(
+        {
+            "titulo": payload.titulo,
+            "descripcion": payload.descripcion,
+            "categoria": payload.categoria,
+            "pago_estimado": payload.pago_estimado,
+            "modalidad_pago": payload.modalidad_pago,
+            "direccion_ref": payload.direccion_ref,
+            "lat": lat_res,
+            "lng": lng_res,
+            "publicado_por_id": pub_id,
+            "publicado_por_nombre": pub_nombre,
+        }
+    )
+    await ws_manager.broadcast(
+        "trabajo_publicado",
+        f"Nueva oportunidad de trabajo: {oferta['titulo']} ({oferta['publicado_por_nombre']})",
+        oferta["id"],
+    )
+    return {
+        "status": "ok",
+        "mensaje": "Oportunidad de trabajo publicada en el barrio.",
+        "trabajo": oferta,
+        "estado_comunidad": repo.obtener_estado_publico(),
+    }
+
+
+@app.post("/api/trabajos/{trabajo_id}/postular")
+async def postular_a_trabajo(
+    trabajo_id: str,
+    payload: PostularTrabajoRequest,
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
+    """Postula a un trabajo creando un match bilateral para que quien dio el trabajo decida."""
+    lat_res, lng_res = _resolver_coordenadas(payload.lat, payload.lng)
+    post_id = usuario_auth["id"] if usuario_auth else payload.postulante_id
+    post_nombre = usuario_auth["nombre"] if usuario_auth else payload.postulante_nombre
+    try:
+        resultado = repo.postular_trabajo(
+            trabajo_id,
+            {
+                "postulante_id": post_id,
+                "postulante_nombre": post_nombre,
+                "mensaje_postulacion": payload.mensaje_postulacion,
+                "lat": lat_res,
+                "lng": lng_res,
+            },
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    mensaje = (
+        f"{post_nombre} postuló al trabajo «{resultado['trabajo']['titulo']}». "
+        f"Revisa su historial para aceptar o rechazar."
+    )
+    await ws_manager.broadcast("match_actualizado", mensaje, resultado["match"]["id"])
+    return {
+        "status": "ok",
+        "mensaje": mensaje,
+        **resultado,
         "estado_comunidad": repo.obtener_estado_publico(),
     }
 

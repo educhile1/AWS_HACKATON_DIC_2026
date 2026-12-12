@@ -93,6 +93,33 @@ export function solicitarAlimento(alimentoId, payload) {
   })
 }
 
+export function getTrabajos({ lat = null, lng = null, radio_metros = null } = {}) {
+  const params = new URLSearchParams()
+  if (lat != null) params.set('lat', String(lat))
+  if (lng != null) params.set('lng', String(lng))
+  if (radio_metros != null) params.set('radio_metros', String(radio_metros))
+  const qs = params.toString()
+  return request(`/api/trabajos${qs ? `?${qs}` : ''}`)
+}
+
+export function publicarTrabajo(payload) {
+  return request('/api/trabajos', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function postularTrabajo(trabajoId, payload) {
+  return request(`/api/trabajos/${trabajoId}/postular`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function getHistorialUsuario(usuarioId) {
+  return request(`/api/usuarios/${usuarioId}/historial`)
+}
+
 export function simularCopiloto(payload) {
   return request('/api/simular-copiloto', {
     method: 'POST',

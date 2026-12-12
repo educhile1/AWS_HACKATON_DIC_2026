@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bell, LogOut, RotateCcw, Star, UserCheck, Volume2, VolumeX } from 'lucide-react'
+import { Bell, History, LogOut, RotateCcw, Star, UserCheck, Volume2, VolumeX } from 'lucide-react'
 import { leerEnVozAlta } from '../../../utils/voz'
 
 export default function PerfilTab({
@@ -7,6 +7,7 @@ export default function PerfilTab({
   usuarios = [],
   notifsUsuario = [],
   onOpenOnboarding,
+  onVerHistorial,
   onCambiarUsuario,
   onLogout,
   onReiniciarDemo,
@@ -74,14 +75,27 @@ export default function PerfilTab({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenOnboarding}
-            className="mt-3.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-100"
-          >
-            <UserCheck className="h-4 w-4" />
-            Editar Perfil Dual o Crear Nuevo Vecino
-          </button>
+          <div className="mt-3.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {onVerHistorial && (
+              <button
+                type="button"
+                onClick={() => onVerHistorial(usuarioActual.id)}
+                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-extrabold text-indigo-900 hover:bg-indigo-100"
+              >
+                <History className="h-4 w-4" />
+                Mi Historial y Reseñas
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onOpenOnboarding}
+              className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-100"
+            >
+              <UserCheck className="h-4 w-4" />
+              Editar Perfil Dual
+            </button>
+          </div>
         </div>
       )}
 

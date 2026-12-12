@@ -72,6 +72,7 @@ def _generar_sql_seed(estado: dict[str, Any]) -> str:
     voluntarios = estado.get("voluntarios", [])
     comercios = estado.get("comercios", [])
     ofertas = estado.get("ofertas_alimentos", [])
+    trabajos = estado.get("ofertas_trabajo", [])
     solicitudes = estado.get("solicitudes_activas", [])
     matches = estado.get("matches", [])
     emergencias = estado.get("emergencias_activas", [])
@@ -83,6 +84,7 @@ def _generar_sql_seed(estado: dict[str, Any]) -> str:
     vol_ids = {v["id"] for v in voluntarios if v.get("id")}
     com_ids = {c["id"] for c in comercios if c.get("id")}
     alim_ids = {o["id"] for o in ofertas if o.get("id")}
+    trab_ids = {t["id"] for t in trabajos if t.get("id")}
     sol_ids = {s["id"] for s in solicitudes if s.get("id")}
     match_ids = {m["id"] for m in matches if m.get("id")}
     emg_ids = {e["id"] for e in emergencias if e.get("id")}
@@ -220,10 +222,26 @@ def _generar_sql_seed(estado: dict[str, Any]) -> str:
             ") ON CONFLICT (id) DO NOTHING;"
         )
 
+    for t in trabajos:
+        lines.append(
+            "INSERT INTO ofertas_trabajo (id, publicado_por_id, publicado_por_nombre, "
+            "publicado_por_rating, titulo, descripcion, categoria, pago_estimado, modalidad_pago, "
+            "requiere_historial_verificado, direccion_ref, lat, lng, estado, creada_en) VALUES ("
+            f"{_sql_val(t['id'])}, {_sql_val(fk(t.get('publicado_por_id'), usr_ids))}, "
+            f"{_sql_val(t.get('publicado_por_nombre', 'Vecino/a'))}, "
+            f"{_sql_val(float(t.get('publicado_por_rating', 5.0)))}, {_sql_val(t.get('titulo', ''))}, "
+            f"{_sql_val(t.get('descripcion', ''))}, {_sql_val(t.get('categoria', 'otros'))}, "
+            f"{_sql_val(int(t.get('pago_estimado', 0)))}, {_sql_val(t.get('modalidad_pago', 'monto_fijo'))}, "
+            f"{1 if t.get('requiere_historial_verificado') else 0}, {_sql_val(t.get('direccion_ref', ''))}, "
+            f"{_sql_val(float(t.get('lat', centro['lat'])))}, {_sql_val(float(t.get('lng', centro['lng'])))}, "
+            f"{_sql_val(t.get('estado', 'abierta'))}, {_sql_val(t.get('creada_en'))}"
+            ") ON CONFLICT (id) DO NOTHING;"
+        )
+
     for m in matches:
         vol_raw = m.get("voluntario_id")
         lines.append(
-            "INSERT INTO matches (id, accion_id, solicitud_id, alimento_id, solicitante_id, "
+            "INSERT INTO matches (id, accion_id, solicitud_id, alimento_id, trabajo_id, solicitante_id, "
             "voluntario_usuario_id, voluntario_perfil_id, voluntario_id_raw, pilar, titulo, "
             "voluntario_nombre, voluntario_telefono, destinatario, direccion_ref, distancia_metros, "
             "mensaje_propuesto, lat_origen, lng_origen, lat_destino, lng_destino, "
@@ -231,6 +249,7 @@ def _generar_sql_seed(estado: dict[str, Any]) -> str:
             "creado_en, respondido_en, finalizado_en) VALUES ("
             f"{_sql_val(m['id'])}, {_sql_val(m.get('accion_id'))}, "
             f"{_sql_val(fk(m.get('solicitud_id'), sol_ids))}, {_sql_val(fk(m.get('alimento_id'), alim_ids))}, "
+            f"{_sql_val(fk(m.get('trabajo_id'), trab_ids))}, "
             f"{_sql_val(fk(m.get('solicitante_id'), usr_ids))}, {_sql_val(fk(vol_raw, usr_ids))}, "
             f"{_sql_val(fk(vol_raw, vol_ids))}, {_sql_val(vol_raw)}, {_sql_val(m.get('pilar', ''))}, "
             f"{_sql_val(m.get('titulo', ''))}, {_sql_val(m.get('voluntario_nombre', ''))}, "
@@ -327,6 +346,9 @@ def _generar_dynamodb_batch(estado: dict[str, Any]) -> dict[str, Any]:
         "nexovecinal-usuarios-prod": [_ddb_put_request(u) for u in usuarios_clean],
         "nexovecinal-alimentos-prod": [
             _ddb_put_request(o) for o in estado.get("ofertas_alimentos", [])
+        ],
+        "nexovecinal-trabajos-prod": [
+            _ddb_put_request(t) for t in estado.get("ofertas_trabajo", [])
         ],
         "nexovecinal-matches-prod": [_ddb_put_request(m) for m in estado.get("matches", [])],
         "nexovecinal-mensajes-prod": [
@@ -441,6 +463,7 @@ def exportar_bundle_aws(
         "adultos_mayores": len(estado.get("adultos_mayores", [])),
         "comercios": len(estado.get("comercios", [])),
         "ofertas_alimentos": len(estado.get("ofertas_alimentos", [])),
+        "ofertas_trabajo": len(estado.get("ofertas_trabajo", [])),
         "solicitudes": len(estado.get("solicitudes_activas", [])),
         "matches": len(estado.get("matches", [])),
         "calificaciones": len(estado.get("calificaciones", [])),

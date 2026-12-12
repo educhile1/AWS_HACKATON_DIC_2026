@@ -66,6 +66,7 @@ export default function MapaPantallaCompleta({
   radioMetros,
   categoria,
   ofertasAlimentos = [],
+  ofertasTrabajo = [],
   adultosMayores = [],
   voluntarios = [],
   solicitudes = [],
@@ -74,6 +75,7 @@ export default function MapaPantallaCompleta({
   onSelectPunto,
 }) {
   const mostrarComida = categoria === 'comida' || categoria === 'todas'
+  const mostrarTrabajos = categoria === 'trabajos' || categoria === 'todas'
   const mostrarMayores = categoria === 'mayor' || categoria === 'todas'
   const mostrarManos = categoria === 'manos' || categoria === 'todas'
 
@@ -176,6 +178,29 @@ export default function MapaPantallaCompleta({
                       {vencida
                         ? 'Retiro finalizado'
                         : `${oferta.raciones_disponibles} porciones · a ${oferta.distancia_metros ?? 0} m`}
+                    </p>
+                  </div>
+                </Popup>
+              </Marker>
+            )
+          })}
+
+        {mostrarTrabajos &&
+          ofertasTrabajo.map((trab) => {
+            const pago = Number(trab.pago_estimado || 0)
+            const label = pago > 0 ? `💼 $${Math.round(pago / 1000)}k` : '💼 Trabajo'
+            return (
+              <Marker
+                key={trab.id}
+                position={[trab.lat, trab.lng]}
+                icon={crearBadgeIcon(label, '#4f46e5')}
+              >
+                <Popup>
+                  <div className="text-xs">
+                    <p className="font-bold text-slate-900">{trab.titulo}</p>
+                    <p className="text-slate-600">{trab.publicado_por_nombre} · ★ {trab.publicado_por_rating}</p>
+                    <p className="font-semibold text-indigo-700">
+                      {pago > 0 ? `$${pago.toLocaleString('es-CL')} estimado` : 'Conversable'} · a {trab.distancia_metros ?? 0} m
                     </p>
                   </div>
                 </Popup>

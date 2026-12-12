@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Send } from 'lucide-react'
 import FormularioAlimento from '../FormularioAlimento'
+import FormularioTrabajo from '../FormularioTrabajo'
 
 export default function PublicarTab({
   publishMode,
@@ -11,8 +12,10 @@ export default function PublicarTab({
   puntoBusqueda,
   radioMetros,
   onPublicarAlimento,
+  onPublicarTrabajo,
   onCrearRequerimiento,
   onAfterPublishAlimento,
+  onAfterPublishTrabajo,
   onAfterPublishReq,
   loading,
 }) {
@@ -37,24 +40,33 @@ export default function PublicarTab({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-slate-100 p-1">
         <button
           type="button"
           onClick={() => onChangePublishMode('alimento')}
-          className={`min-h-[44px] rounded-xl text-xs font-extrabold transition ${
+          className={`min-h-[44px] rounded-xl px-2 text-xs font-extrabold transition ${
             publishMode === 'alimento' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
           }`}
         >
-          🍲 Ofrecer Comida
+          🍲 Comida
+        </button>
+        <button
+          type="button"
+          onClick={() => onChangePublishMode('trabajo')}
+          className={`min-h-[44px] rounded-xl px-2 text-xs font-extrabold transition ${
+            publishMode === 'trabajo' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'
+          }`}
+        >
+          💼 Trabajo ($)
         </button>
         <button
           type="button"
           onClick={() => onChangePublishMode('apoyo')}
-          className={`min-h-[44px] rounded-xl text-xs font-extrabold transition ${
+          className={`min-h-[44px] rounded-xl px-2 text-xs font-extrabold transition ${
             publishMode === 'apoyo' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
           }`}
         >
-          🛠️ Pedir Ayuda / Oficio
+          🛠️ Ayuda
         </button>
       </div>
 
@@ -65,6 +77,16 @@ export default function PublicarTab({
           onPublicarAlimento={async (fd) => {
             await onPublicarAlimento(fd)
             onAfterPublishAlimento()
+          }}
+          loading={loading}
+        />
+      ) : publishMode === 'trabajo' ? (
+        <FormularioTrabajo
+          usuarioActual={usuarioActual}
+          puntoBusqueda={puntoBusqueda}
+          onPublicarTrabajo={async (payload) => {
+            await onPublicarTrabajo(payload)
+            if (onAfterPublishTrabajo) onAfterPublishTrabajo()
           }}
           loading={loading}
         />

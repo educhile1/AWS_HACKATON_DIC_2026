@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Crosshair, HeartHandshake, MapPin, RefreshCw, Search, Star } from 'lucide-react'
+import { Crosshair, HeartHandshake, History, MapPin, RefreshCw, Search, Star } from 'lucide-react'
 import TarjetaAlimento from '../TarjetaAlimento'
+import TarjetaTrabajo from '../TarjetaTrabajo'
 
 const CALLES_LOCALES = [
   { label: 'Avenida Italia #1310, Providencia', lat: -33.4474, lng: -70.6253 },
@@ -15,12 +16,17 @@ export default function ExplorarTab({
   onChangeCategoria,
   onOpenAlerta,
   ofertasAlimentos = [],
+  ofertasTrabajo = [],
   adultosMayores = [],
   voluntarios = [],
+  usuarioActual,
   radioMetros,
   onSelectPunto,
   onSolicitarAlimento,
   requestingAlimId,
+  onPostularTrabajo,
+  postulatingTrabId,
+  onVerHistorial,
   onOfrecerApoyoMayor,
   cargandoInicial,
   backendOnline,
@@ -164,6 +170,17 @@ export default function ExplorarTab({
         </button>
         <button
           type="button"
+          onClick={() => onChangeCategoria('trabajos')}
+          className={`min-h-[44px] shrink-0 rounded-full px-3.5 py-2 text-xs font-extrabold transition focus-visible:ring-2 focus-visible:ring-indigo-700 ${
+            categoria === 'trabajos'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          💼 Trabajos ({ofertasTrabajo.length})
+        </button>
+        <button
+          type="button"
           onClick={() => onChangeCategoria('mayor')}
           className={`min-h-[44px] shrink-0 rounded-full px-3.5 py-2 text-xs font-extrabold transition focus-visible:ring-2 focus-visible:ring-rose-700 ${
             categoria === 'mayor'
@@ -230,6 +247,28 @@ export default function ExplorarTab({
         </div>
       )}
 
+      {!cargandoInicial && categoria === 'trabajos' && (
+        <div className="space-y-3.5">
+          {ofertasTrabajo.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-5 text-center text-xs text-slate-600">
+              No hay trabajos publicados dentro de {radioMetros} m. Amplía el radio a 1 km o
+              publica una oportunidad en la pestaña <strong>Publicar</strong>.
+            </div>
+          ) : (
+            ofertasTrabajo.map((trab) => (
+              <TarjetaTrabajo
+                key={trab.id}
+                trabajo={trab}
+                usuarioActual={usuarioActual}
+                onPostular={onPostularTrabajo}
+                onVerHistorial={onVerHistorial}
+                busy={postulatingTrabId === trab.id}
+              />
+            ))
+          )}
+        </div>
+      )}
+
       {!cargandoInicial && categoria === 'mayor' && (
         <div className="space-y-2.5">
           {adultosMayores.map((am) => (
@@ -285,9 +324,20 @@ export default function ExplorarTab({
               <p className="mt-1.5 text-xs text-slate-600">
                 Recursos: {(vol.recursos || []).slice(0, 3).join(', ')}
               </p>
-              <div className="mt-3 flex items-center justify-between text-xs font-semibold text-blue-700">
-                <span>{vol.sector}</span>
-                <span>{vol.disponibilidad}</span>
+              <div className="mt-3 flex items-center justify-between gap-2 text-xs font-semibold text-blue-700">
+                <span>
+                  {vol.sector} · {vol.disponibilidad}
+                </span>
+                {vol.usuario_id && onVerHistorial && (
+                  <button
+                    type="button"
+                    onClick={() => onVerHistorial(vol.usuario_id)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-extrabold text-slate-800 hover:bg-slate-100"
+                  >
+                    <History className="h-3.5 w-3.5 text-indigo-600" />
+                    Historial
+                  </button>
+                )}
               </div>
             </div>
           ))}

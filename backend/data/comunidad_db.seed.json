@@ -500,7 +500,83 @@
       "creada_en": "2026-12-12T14:35:00"
     }
   ],
-  "calificaciones": [],
+  "ofertas_trabajo": [
+    {
+      "id": "trab-01",
+      "publicado_por_id": "usr-01",
+      "publicado_por_nombre": "Sra. Rosa Morales",
+      "publicado_por_rating": 5.0,
+      "titulo": "Limpieza de canaletas y hojas del patio",
+      "descripcion": "Necesito ayuda para despejar canaletas de lluvia y barrer hojas secas del antejardín antes del fin de semana. Tengo escalera y bolsas.",
+      "categoria": "limpieza_canaletas",
+      "pago_estimado": 15000,
+      "modalidad_pago": "monto_fijo",
+      "requiere_historial_verificado": false,
+      "direccion_ref": "Pasaje Los Aromos #42",
+      "lat": -33.4458,
+      "lng": -70.6244,
+      "estado": "abierta",
+      "creada_en": "2026-12-12T11:20:00"
+    },
+    {
+      "id": "trab-02",
+      "publicado_por_id": "usr-03",
+      "publicado_por_nombre": "Doña Carmen Silva",
+      "publicado_por_rating": 4.8,
+      "titulo": "Cuidado de niños por 3 horas (tarde de sábado)",
+      "descripcion": "Busco vecina o vecino con buenas referencias del barrio para cuidar a mis dos nietos (6 y 9 años) mientras atiendo la verdulería.",
+      "categoria": "cuidado_ninos",
+      "pago_estimado": 18000,
+      "modalidad_pago": "monto_fijo",
+      "requiere_historial_verificado": true,
+      "direccion_ref": "Calle Las Acacias #95",
+      "lat": -33.4449,
+      "lng": -70.6237,
+      "estado": "abierta",
+      "creada_en": "2026-12-12T13:10:00"
+    },
+    {
+      "id": "trab-03",
+      "publicado_por_id": "usr-02",
+      "publicado_por_nombre": "Carlos Riquelme",
+      "publicado_por_rating": 4.9,
+      "titulo": "Clases particulares de matemáticas 7° básico",
+      "descripcion": "Dos sesiones semanales de apoyo en fracciones y geometría para mi sobrino. Puede ser en casa o biblioteca vecinal.",
+      "categoria": "clases_tutorias",
+      "pago_estimado": 10000,
+      "modalidad_pago": "por_hora",
+      "requiere_historial_verificado": false,
+      "direccion_ref": "Avenida Italia #1310",
+      "lat": -33.4474,
+      "lng": -70.6253,
+      "estado": "abierta",
+      "creada_en": "2026-12-12T15:05:00"
+    }
+  ],
+  "calificaciones": [
+    {
+      "id": "cal-seed-01",
+      "match_id": null,
+      "rol_evaluador": "receptor",
+      "evaluador_nombre": "Doña Carmen Silva",
+      "evaluado_id": "usr-02",
+      "evaluado_nombre": "Carlos Riquelme",
+      "estrellas": 5,
+      "comentario": "Muy puntual y confiable entregando almuerzos caseros en el barrio.",
+      "creada_en": "2026-12-10T18:30:00"
+    },
+    {
+      "id": "cal-seed-02",
+      "match_id": null,
+      "rol_evaluador": "entregador",
+      "evaluador_nombre": "Camila Rojas",
+      "evaluado_id": "usr-01",
+      "evaluado_nombre": "Sra. Rosa Morales",
+      "estrellas": 5,
+      "comentario": "Vecina muy amable, excelente comunicación y trato.",
+      "creada_en": "2026-12-11T16:15:00"
+    }
+  ],
   "notificaciones": [],
   "mensajes_match": [],
   "emergencia_confirmaciones": []

@@ -102,6 +102,18 @@ Resources:
         - AttributeName: id
           KeyType: HASH
 
+  TrabajosTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'nexovecinal-trabajos-${EnvironmentName}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
   NexoVecinalUserPool:
     Type: AWS::Cognito::UserPool
     Properties:
@@ -158,6 +170,8 @@ Resources:
             TableName: !Ref MatchesTable
         - DynamoDBCrudPolicy:
             TableName: !Ref EmergenciasTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TrabajosTable
         - Statement:
             - Effect: Allow
               Action:

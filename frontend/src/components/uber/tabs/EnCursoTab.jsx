@@ -9,6 +9,7 @@ export default function EnCursoTab({
   onResponderMatch,
   onEnviarMensajeMatch,
   onFinalizarYCalificar,
+  onVerHistorial,
   busyMatchId,
   onIrExplorar,
 }) {
@@ -49,6 +50,7 @@ export default function EnCursoTab({
             onResponderMatch={onResponderMatch}
             onEnviarMensajeMatch={onEnviarMensajeMatch}
             onFinalizarYCalificar={onFinalizarYCalificar}
+            onVerHistorial={onVerHistorial}
             busyMatchId={busyMatchId}
           />
         ))

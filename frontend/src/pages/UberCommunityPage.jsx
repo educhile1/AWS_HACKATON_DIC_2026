@@ -4,6 +4,7 @@ import { AlertTriangle, Cpu, Eye, HeartHandshake, LogOut, Volume2 } from 'lucide
 import BottomSheetMovil from '../components/uber/BottomSheetMovil'
 import MapaPantallaCompleta from '../components/uber/MapaPantallaCompleta'
 import ModalAlertaUrgente from '../components/uber/ModalAlertaUrgente'
+import ModalHistorialUsuario from '../components/uber/ModalHistorialUsuario'
 import OnboardingModal from '../components/uber/OnboardingModal'
 import PanelDesktop from '../components/uber/PanelDesktop'
 import EnCursoTab from '../components/uber/tabs/EnCursoTab'
@@ -30,6 +31,7 @@ function distanciaMetrosExacta(lat1, lng1, lat2, lng2) {
 export default function UberCommunityPage({
   comunidad,
   ofertasAlimentos = [],
+  ofertasTrabajo = [],
   usuarioActual,
   onCambiarUsuario,
   onGuardarPerfil,
@@ -40,6 +42,8 @@ export default function UberCommunityPage({
   onChangeRadio,
   onPublicarAlimento,
   onSolicitarAlimento,
+  onPublicarTrabajo,
+  onPostularTrabajo,
   onCrearRequerimiento,
   onResponderMatch,
   onEnviarMensajeMatch,
@@ -65,7 +69,9 @@ export default function UberCommunityPage({
   const [sheetSize, setSheetSize] = useState('mid')
   const [showOnboarding, setShowOnboarding] = useState(false)
   const [showAlertaModal, setShowAlertaModal] = useState(false)
+  const [historialUsuarioId, setHistorialUsuarioId] = useState(null)
   const [requestingAlimId, setRequestingAlimId] = useState(null)
+  const [postulatingTrabId, setPostulatingTrabId] = useState(null)
   const [busyMatchId, setBusyMatchId] = useState(null)
   const [muteSound, setMuteSound] = useState(
     () => localStorage.getItem('nexovecinal_mute_sound') === 'true'
@@ -135,6 +141,17 @@ export default function UberCommunityPage({
     }
   }
 
+  const handlePostularClick = async (trabajo) => {
+    setPostulatingTrabId(trabajo.id)
+    try {
+      await onPostularTrabajo(trabajo)
+      setActiveTab('en_curso')
+      setSheetSize('mid')
+    } finally {
+      setPostulatingTrabId(null)
+    }
+  }
+
   const handleResponder = async (matchId, decision) => {
     setBusyMatchId(matchId)
     try {
@@ -165,12 +182,17 @@ export default function UberCommunityPage({
           onChangeCategoria={setCategoria}
           onOpenAlerta={() => setShowAlertaModal(true)}
           ofertasAlimentos={ofertasAlimentos}
+          ofertasTrabajo={ofertasTrabajo}
           adultosMayores={adultosMayores}
           voluntarios={voluntarios}
+          usuarioActual={usuarioActual}
           radioMetros={radioMetros}
           onSelectPunto={onSelectPunto}
           onSolicitarAlimento={handleSolicitarClick}
           requestingAlimId={requestingAlimId}
+          onPostularTrabajo={handlePostularClick}
+          postulatingTrabId={postulatingTrabId}
+          onVerHistorial={setHistorialUsuarioId}
           onOfrecerApoyoMayor={(am) => {
             onSelectPunto({ lat: am.lat, lng: am.lng, direccion: am.direccion_ref })
             setActiveTab('publicar')
@@ -193,10 +215,15 @@ export default function UberCommunityPage({
           puntoBusqueda={puntoBusqueda}
           radioMetros={radioMetros}
           onPublicarAlimento={onPublicarAlimento}
+          onPublicarTrabajo={onPublicarTrabajo}
           onCrearRequerimiento={onCrearRequerimiento}
           onAfterPublishAlimento={() => {
             setActiveTab('explorar')
             setCategoria('comida')
+          }}
+          onAfterPublishTrabajo={() => {
+            setActiveTab('explorar')
+            setCategoria('trabajos')
           }}
           onAfterPublishReq={(pilar) => {
             setActiveTab('explorar')
@@ -216,6 +243,7 @@ export default function UberCommunityPage({
           onResponderMatch={handleResponder}
           onEnviarMensajeMatch={onEnviarMensajeMatch}
           onFinalizarYCalificar={handleCalificar}
+          onVerHistorial={setHistorialUsuarioId}
           busyMatchId={busyMatchId}
           onIrExplorar={() => setActiveTab('explorar')}
         />
@@ -227,6 +255,7 @@ export default function UberCommunityPage({
           usuarios={usuarios}
           notifsUsuario={notifsUsuario}
           onOpenOnboarding={() => setShowOnboarding(true)}
+          onVerHistorial={setHistorialUsuarioId}
           onCambiarUsuario={onCambiarUsuario}
           onLogout={onLogout}
           onReiniciarDemo={onReiniciarDemo}
@@ -247,6 +276,7 @@ export default function UberCommunityPage({
           radioMetros={radioMetros}
           categoria={categoria}
           ofertasAlimentos={ofertasAlimentos}
+          ofertasTrabajo={ofertasTrabajo}
           adultosMayores={adultosMayores}
           voluntarios={voluntarios}
           solicitudes={solicitudes}
@@ -524,6 +554,12 @@ export default function UberCommunityPage({
         onClose={() => setShowAlertaModal(false)}
         onEnviarAlerta={onCrearEmergencia}
         loading={loading}
+      />
+
+      <ModalHistorialUsuario
+        open={Boolean(historialUsuarioId)}
+        usuarioId={historialUsuarioId}
+        onClose={() => setHistorialUsuarioId(null)}
       />
     </div>
   )

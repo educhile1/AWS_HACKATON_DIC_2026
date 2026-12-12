@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   CheckCircle2,
   Clock,
+  History,
   Lock,
   MessageCircle,
   Navigation,
@@ -21,6 +22,7 @@ export default function TarjetaSeguimientoVivo({
   onResponderMatch,
   onEnviarMensajeMatch,
   onFinalizarYCalificar,
+  onVerHistorial,
   busyMatchId,
 }) {
   const [showChat, setShowChat] = useState(false)
@@ -72,6 +74,18 @@ export default function TarjetaSeguimientoVivo({
 
   const rolesCalificados = match.roles_calificados || []
   const yaCalificoEsteRol = rolesCalificados.includes(rolEvaluador)
+
+  const contraparteNombre = esOfertante ? match.destinatario : match.voluntario_nombre
+  const contraparteIdRaw = esOfertante
+    ? match.solicitante_id
+    : usuarioMatch?.id || volMatch?.usuario_id || match.voluntario_id
+  const contraparteUsuarioId = usuarios.some((u) => u.id === contraparteIdRaw)
+    ? contraparteIdRaw
+    : usuarios.find(
+        (u) =>
+          contraparteNombre &&
+          u.nombre?.trim().toLowerCase() === contraparteNombre.trim().toLowerCase()
+      )?.id || null
 
   const handleEnviarChat = async (e) => {
     e.preventDefault()
@@ -193,6 +207,16 @@ export default function TarjetaSeguimientoVivo({
             <span className="mt-1 inline-block rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold text-slate-700">
               Tu rol: {esOfertante ? 'Entregador / Ofertante' : 'Solicitante / Receptor'}
             </span>
+          )}
+          {contraparteUsuarioId && onVerHistorial && (
+            <button
+              type="button"
+              onClick={() => onVerHistorial(contraparteUsuarioId)}
+              className="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-extrabold text-indigo-900 hover:bg-indigo-100"
+            >
+              <History className="h-3.5 w-3.5" />
+              Ver historial de {contraparteNombre}
+            </button>
           )}
         </div>
       </div>

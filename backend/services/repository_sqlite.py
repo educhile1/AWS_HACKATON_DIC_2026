@@ -59,14 +59,37 @@ class ComunidadSQLiteRepository(ComunidadRepository):
         return conn
 
     def _asegurar_db(self) -> None:
-        """Crea el esquema relacional si no existe y carga el seed si `usuarios` está vacía."""
+        """Crea el esquema relacional si no existe, aplica migraciones menores y carga seed."""
         with self._connect() as conn:
             schema_sql = self.schema_path.read_text(encoding="utf-8")
             conn.executescript(schema_sql)
+            cols_matches = {
+                row["name"] for row in conn.execute("PRAGMA table_info(matches);").fetchall()
+            }
+            if "trabajo_id" not in cols_matches:
+                conn.execute(
+                    "ALTER TABLE matches ADD COLUMN trabajo_id TEXT REFERENCES ofertas_trabajo(id) ON DELETE SET NULL;"
+                )
             count = conn.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0]
+            trab_count = conn.execute("SELECT COUNT(*) FROM ofertas_trabajo").fetchone()[0]
+            cal_count = conn.execute("SELECT COUNT(*) FROM calificaciones").fetchone()[0]
+
         if count == 0 and self.seed_path.exists():
             seed_data = json.loads(self.seed_path.read_text(encoding="utf-8"))
             self._write_db(seed_data)
+        elif self.seed_path.exists() and (trab_count == 0 or cal_count == 0):
+            seed_data = json.loads(self.seed_path.read_text(encoding="utf-8"))
+            with self._lock:
+                data = self._read_db()
+                changed = False
+                if not data.get("ofertas_trabajo") and seed_data.get("ofertas_trabajo"):
+                    data["ofertas_trabajo"] = seed_data["ofertas_trabajo"]
+                    changed = True
+                if not data.get("calificaciones") and seed_data.get("calificaciones"):
+                    data["calificaciones"] = seed_data["calificaciones"]
+                    changed = True
+                if changed:
+                    self._write_db(data)
 
     def reiniciar_demo(self) -> None:
         """Restaura las 12 tablas relacionales desde `comunidad_db.seed.json`."""
@@ -234,6 +257,7 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                     "accion_id": r["accion_id"],
                     "alimento_id": r["alimento_id"],
                     "solicitud_id": r["solicitud_id"],
+                    "trabajo_id": r["trabajo_id"],
                     "pilar": r["pilar"],
                     "titulo": r["titulo"],
                     "voluntario_id": vol_id,
@@ -367,6 +391,27 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                 for r in conn.execute("SELECT * FROM emergencia_confirmaciones ORDER BY rowid").fetchall()
             ]
 
+            ofertas_trabajo = [
+                {
+                    "id": r["id"],
+                    "publicado_por_id": r["publicado_por_id"],
+                    "publicado_por_nombre": r["publicado_por_nombre"],
+                    "publicado_por_rating": float(r["publicado_por_rating"]),
+                    "titulo": r["titulo"],
+                    "descripcion": r["descripcion"],
+                    "categoria": r["categoria"],
+                    "pago_estimado": int(r["pago_estimado"]),
+                    "modalidad_pago": r["modalidad_pago"],
+                    "requiere_historial_verificado": bool(r["requiere_historial_verificado"]),
+                    "direccion_ref": r["direccion_ref"],
+                    "lat": float(r["lat"]),
+                    "lng": float(r["lng"]),
+                    "estado": r["estado"],
+                    "creada_en": r["creada_en"],
+                }
+                for r in conn.execute("SELECT * FROM ofertas_trabajo ORDER BY rowid").fetchall()
+            ]
+
         return {
             "barrio": barrio,
             "voluntarios": voluntarios,
@@ -378,6 +423,7 @@ class ComunidadSQLiteRepository(ComunidadRepository):
             "emergencias_activas": emergencias_activas,
             "usuarios": usuarios,
             "ofertas_alimentos": ofertas_alimentos,
+            "ofertas_trabajo": ofertas_trabajo,
             "calificaciones": calificaciones,
             "notificaciones": notificaciones,
             "mensajes_match": mensajes_match,
@@ -394,6 +440,7 @@ class ComunidadSQLiteRepository(ComunidadRepository):
         adultos_mayores = data.get("adultos_mayores", [])
         comercios = data.get("comercios", [])
         ofertas = data.get("ofertas_alimentos", [])
+        trabajos = data.get("ofertas_trabajo", [])
         solicitudes = data.get("solicitudes_activas", [])
         matches = data.get("matches", [])
         calificaciones = data.get("calificaciones", [])
@@ -407,6 +454,7 @@ class ComunidadSQLiteRepository(ComunidadRepository):
         vol_ids = {v["id"] for v in voluntarios if v.get("id")}
         com_ids = {c["id"] for c in comercios if c.get("id")}
         alim_ids = {o["id"] for o in ofertas if o.get("id")}
+        trab_ids = {t["id"] for t in trabajos if t.get("id")}
         sol_ids = {s["id"] for s in solicitudes if s.get("id")}
         match_ids = {m["id"] for m in matches if m.get("id")}
         emg_ids = {e["id"] for e in emergencias if e.get("id")}
@@ -423,6 +471,7 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                 "notificaciones",
                 "calificaciones",
                 "matches",
+                "ofertas_trabajo",
                 "ofertas_alimentos",
                 "emergencias",
                 "solicitudes",
@@ -623,25 +672,54 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                     ),
                 )
 
+            for t in trabajos:
+                conn.execute(
+                    """
+                    INSERT INTO ofertas_trabajo (
+                        id, publicado_por_id, publicado_por_nombre, publicado_por_rating,
+                        titulo, descripcion, categoria, pago_estimado, modalidad_pago,
+                        requiere_historial_verificado, direccion_ref, lat, lng, estado, creada_en
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        t["id"],
+                        fk(t.get("publicado_por_id"), usr_ids),
+                        t.get("publicado_por_nombre", "Vecino/a"),
+                        float(t.get("publicado_por_rating", 5.0)),
+                        t.get("titulo", "Trabajo vecinal"),
+                        t.get("descripcion", ""),
+                        t.get("categoria", "otros"),
+                        int(t.get("pago_estimado", 0)),
+                        t.get("modalidad_pago", "monto_fijo"),
+                        1 if t.get("requiere_historial_verificado") else 0,
+                        t.get("direccion_ref", ""),
+                        float(t.get("lat", centro.get("lat", DEFAULT_CENTRO["lat"]))),
+                        float(t.get("lng", centro.get("lng", DEFAULT_CENTRO["lng"]))),
+                        t.get("estado", "abierta"),
+                        t.get("creada_en"),
+                    ),
+                )
+
             for m in matches:
                 vol_raw = m.get("voluntario_id")
                 conn.execute(
                     """
                     INSERT INTO matches (
-                        id, accion_id, solicitud_id, alimento_id, solicitante_id,
+                        id, accion_id, solicitud_id, alimento_id, trabajo_id, solicitante_id,
                         voluntario_usuario_id, voluntario_perfil_id, voluntario_id_raw,
                         pilar, titulo, voluntario_nombre, voluntario_telefono,
                         destinatario, direccion_ref, distancia_metros, mensaje_propuesto,
                         lat_origen, lng_origen, lat_destino, lng_destino,
                         voluntarios_rechazados_json, roles_calificados_json,
                         estado, motivo_rechazo, creado_en, respondido_en, finalizado_en
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         m["id"],
                         m.get("accion_id"),
                         fk(m.get("solicitud_id"), sol_ids),
                         fk(m.get("alimento_id"), alim_ids),
+                        fk(m.get("trabajo_id"), trab_ids),
                         fk(m.get("solicitante_id"), usr_ids),
                         fk(vol_raw, usr_ids),
                         fk(vol_raw, vol_ids),
@@ -834,6 +912,7 @@ class ComunidadSQLiteRepository(ComunidadRepository):
             "adultos_mayores",
             "comercios",
             "ofertas_alimentos",
+            "ofertas_trabajo",
             "solicitudes",
             "matches",
             "calificaciones",

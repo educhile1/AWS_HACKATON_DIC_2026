@@ -76,7 +76,7 @@ def test_sqlite_repositorio_integridad_relacional_y_crud(tmp_path: Path, monkeyp
     assert integridad_post["integridad_fk_ok"] is True
     assert integridad_post["tablas"]["usuarios"] == 6
     assert integridad_post["tablas"]["matches"] == 1
-    assert integridad_post["tablas"]["calificaciones"] == 1
+    assert integridad_post["tablas"]["calificaciones"] == 3
 
     # Reinicio de demo limpia todo sin errores FK
     repo_sql.reiniciar_demo()

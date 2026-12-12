@@ -14,10 +14,13 @@ import {
   getAlimentos,
   getAuthMe,
   getEstadoComunidad,
+  getTrabajos,
   guardarUsuario,
   loginUsuario,
+  postularTrabajo,
   proponerMatch,
   publicarAlimento,
+  publicarTrabajo,
   reiniciarDemo,
   resolverEmergencia,
   responderMatch,
@@ -55,6 +58,7 @@ export default function App() {
   const [pedidoMetadata, setPedidoMetadata] = useState(null)
   const [comunidad, setComunidad] = useState(null)
   const [ofertasAlimentos, setOfertasAlimentos] = useState([])
+  const [ofertasTrabajo, setOfertasTrabajo] = useState([])
   const [usuarioActual, setUsuarioActual] = useState(null)
   const [autenticado, setAutenticado] = useState(false)
   const [verificandoSesion, setVerificandoSesion] = useState(true)
@@ -105,6 +109,19 @@ export default function App() {
     }
   }, [])
 
+  const cargarTrabajos = useCallback(async (punto, radio) => {
+    try {
+      const res = await getTrabajos({
+        lat: punto.lat,
+        lng: punto.lng,
+        radio_metros: radio,
+      })
+      setOfertasTrabajo(res.trabajos || [])
+    } catch {
+      // mantiene trabajos previos
+    }
+  }, [])
+
   const refrescarEstado = useCallback(async () => {
     try {
       const estado = await getEstadoComunidad()
@@ -114,13 +131,16 @@ export default function App() {
         const actualizado = estado.usuarios?.find((u) => u.id === usuarioRef.current.id)
         if (actualizado) setUsuarioActual(actualizado)
       }
-      await cargarAlimentos(puntoRef.current, radioRef.current)
+      await Promise.all([
+        cargarAlimentos(puntoRef.current, radioRef.current),
+        cargarTrabajos(puntoRef.current, radioRef.current),
+      ])
       return estado
     } catch {
       setBackendOnline(false)
       return null
     }
-  }, [cargarAlimentos])
+  }, [cargarAlimentos, cargarTrabajos])
 
   const ejecutarSimulacion = useCallback(
     async (ctx, scenarioId = null, punto = puntoBusqueda, radio = radioMetros) => {
@@ -173,9 +193,12 @@ export default function App() {
       }
       setPuntoBusqueda(puntoInit)
     }
-    await cargarAlimentos(puntoInit, radioInit)
+    await Promise.all([
+      cargarAlimentos(puntoInit, radioInit),
+      cargarTrabajos(puntoInit, radioInit),
+    ])
     return estado
-  }, [cargarAlimentos])
+  }, [cargarAlimentos, cargarTrabajos])
 
   const inicializarApp = useCallback(async () => {
     setCargandoInicial(true)
@@ -323,12 +346,14 @@ export default function App() {
   const handleChangeRadio = (nuevoRadio) => {
     setRadioMetros(nuevoRadio)
     cargarAlimentos(puntoBusqueda, nuevoRadio)
+    cargarTrabajos(puntoBusqueda, nuevoRadio)
     programarSimulacionEnArquitecto(contexto, activeScenarioId, puntoBusqueda, nuevoRadio)
   }
 
   const handleSelectPunto = (nuevoPunto) => {
     setPuntoBusqueda(nuevoPunto)
     cargarAlimentos(nuevoPunto, radioMetros)
+    cargarTrabajos(nuevoPunto, radioMetros)
     programarSimulacionEnArquitecto(contexto, activeScenarioId, nuevoPunto, radioMetros)
   }
 
@@ -409,6 +434,38 @@ export default function App() {
       setStatusNotice(res.mensaje)
     } catch (err) {
       setError(`No se pudo solicitar el alimento: ${err.message}`)
+    }
+  }
+
+  const handlePublicarTrabajo = async (payload) => {
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await publicarTrabajo(payload)
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
+      await cargarTrabajos(puntoBusqueda, radioMetros)
+      setStatusNotice(res.mensaje)
+    } catch (err) {
+      setError(`Error al publicar trabajo: ${err.message}`)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handlePostularTrabajo = async (trabajo) => {
+    setError(null)
+    try {
+      const res = await postularTrabajo(trabajo.id, {
+        postulante_id: usuarioActual?.id || null,
+        postulante_nombre: usuarioActual?.nombre || 'Vecino/a del barrio',
+        lat: puntoBusqueda.lat,
+        lng: puntoBusqueda.lng,
+      })
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
+      await cargarTrabajos(puntoBusqueda, radioMetros)
+      setStatusNotice(res.mensaje)
+    } catch (err) {
+      setError(`No se pudo postular al trabajo: ${err.message}`)
     }
   }
 
@@ -602,7 +659,10 @@ export default function App() {
           setUsuarioActual(res.estado_comunidad.usuarios[0])
         }
       }
-      await cargarAlimentos(puntoBusqueda, radioMetros)
+      await Promise.all([
+        cargarAlimentos(puntoBusqueda, radioMetros),
+        cargarTrabajos(puntoBusqueda, radioMetros),
+      ])
       setStatusNotice(res.mensaje)
     } catch (err) {
       setError(`No se pudo reiniciar la demo: ${err.message}`)
@@ -652,6 +712,7 @@ export default function App() {
               <UberCommunityPage
                 comunidad={comunidad}
                 ofertasAlimentos={ofertasAlimentos}
+                ofertasTrabajo={ofertasTrabajo}
                 usuarioActual={usuarioActual}
                 onCambiarUsuario={handleCambiarUsuario}
                 onGuardarPerfil={handleGuardarPerfil}
@@ -662,6 +723,8 @@ export default function App() {
                 onChangeRadio={handleChangeRadio}
                 onPublicarAlimento={handlePublicarAlimento}
                 onSolicitarAlimento={handleSolicitarAlimento}
+                onPublicarTrabajo={handlePublicarTrabajo}
+                onPostularTrabajo={handlePostularTrabajo}
                 onCrearRequerimiento={handleCrearRequerimiento}
                 onResponderMatch={handleResponderMatch}
                 onEnviarMensajeMatch={handleEnviarMensajeMatch}

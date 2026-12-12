@@ -122,11 +122,30 @@ CREATE TABLE IF NOT EXISTS solicitudes (
     coordinada_en TEXT
 );
 
+CREATE TABLE IF NOT EXISTS ofertas_trabajo (
+    id TEXT PRIMARY KEY,
+    publicado_por_id TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+    publicado_por_nombre TEXT NOT NULL,
+    publicado_por_rating DOUBLE PRECISION NOT NULL DEFAULT 5.0,
+    titulo TEXT NOT NULL,
+    descripcion TEXT DEFAULT '',
+    categoria TEXT NOT NULL DEFAULT 'hogar_mantencion',
+    pago_estimado INTEGER NOT NULL DEFAULT 0,
+    modalidad_pago TEXT NOT NULL DEFAULT 'monto_fijo',
+    requiere_historial_verificado INTEGER NOT NULL DEFAULT 0,
+    direccion_ref TEXT DEFAULT '',
+    lat DOUBLE PRECISION NOT NULL,
+    lng DOUBLE PRECISION NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'abierta',
+    creada_en TEXT
+);
+
 CREATE TABLE IF NOT EXISTS matches (
     id TEXT PRIMARY KEY,
     accion_id TEXT,
     solicitud_id TEXT REFERENCES solicitudes(id) ON DELETE SET NULL,
     alimento_id TEXT REFERENCES ofertas_alimentos(id) ON DELETE SET NULL,
+    trabajo_id TEXT REFERENCES ofertas_trabajo(id) ON DELETE SET NULL,
     solicitante_id TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
     voluntario_usuario_id TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
     voluntario_perfil_id TEXT REFERENCES voluntarios(id) ON DELETE SET NULL,
@@ -223,6 +242,7 @@ CREATE INDEX IF NOT EXISTS idx_usuarios_email ON usuarios(email);
 CREATE INDEX IF NOT EXISTS idx_ofertas_estado ON ofertas_alimentos(estado);
 CREATE INDEX IF NOT EXISTS idx_matches_estado ON matches(estado);
 CREATE INDEX IF NOT EXISTS idx_emergencias_estado ON emergencias(estado);
+CREATE INDEX IF NOT EXISTS idx_trabajos_estado ON ofertas_trabajo(estado);
 CREATE INDEX IF NOT EXISTS idx_notificaciones_usuario ON notificaciones(usuario_id);
 
 CREATE TABLE IF NOT EXISTS mensajes_match (

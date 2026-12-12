@@ -177,6 +177,7 @@ class ComunidadRepository:
         emergencias = data.get("emergencias_activas", [])
         usuarios = data.get("usuarios", [])
         ofertas_alimentos = data.get("ofertas_alimentos", [])
+        ofertas_trabajo = data.get("ofertas_trabajo", [])
         calificaciones = data.get("calificaciones", [])
         notificaciones = data.get("notificaciones", [])
         mensajes_match = data.get("mensajes_match", [])
@@ -204,6 +205,7 @@ class ComunidadRepository:
         alimentos_disponibles = [
             a for a in ofertas_alimentos if int(a.get("raciones_disponibles", 0)) > 0
         ]
+        trabajos_abiertos = [t for t in ofertas_trabajo if t.get("estado") == "abierta"]
 
         return {
             "barrio": data.get("barrio", {}),
@@ -216,6 +218,7 @@ class ComunidadRepository:
             "emergencias_activas": emergencias_enriquecidas,
             "usuarios": usuarios,
             "ofertas_alimentos": ofertas_alimentos,
+            "ofertas_trabajo": ofertas_trabajo,
             "calificaciones": calificaciones,
             "notificaciones": notificaciones,
             "mensajes_match": mensajes_match,
@@ -232,6 +235,7 @@ class ComunidadRepository:
                 "emergencias_activas": len(emergencias_activas),
                 "total_usuarios": len(usuarios),
                 "alimentos_disponibles": len(alimentos_disponibles),
+                "trabajos_abiertos": len(trabajos_abiertos),
             },
         }
 
@@ -525,6 +529,255 @@ class ComunidadRepository:
             self._write_db(data)
             return {"oferta": oferta, "match": nuevo_match}
 
+    # --- Micro-Trabajos Vecinales e Historial de Usuario ---
+
+    def listar_ofertas_trabajo(
+        self,
+        lat: float | None = None,
+        lng: float | None = None,
+        radio_metros: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Lista trabajos vecinales enriquecidos con distancia Haversine y rating real."""
+        with self._lock:
+            data = self._read_db()
+
+        centro = (data.get("barrio") or {}).get("centro") or DEFAULT_CENTRO
+        ref_lat = float(lat if lat is not None else centro["lat"])
+        ref_lng = float(lng if lng is not None else centro["lng"])
+        usuarios_idx = {u["id"]: u for u in data.get("usuarios", []) if "id" in u}
+
+        resultado: list[dict[str, Any]] = []
+        for trabajo in data.get("ofertas_trabajo", []):
+            copia = dict(trabajo)
+            t_lat = float(copia.get("lat", ref_lat))
+            t_lng = float(copia.get("lng", ref_lng))
+            dist = calcular_distancia_metros(ref_lat, ref_lng, t_lat, t_lng)
+            if radio_metros is not None and dist > radio_metros:
+                continue
+            autor = usuarios_idx.get(copia.get("publicado_por_id"))
+            if autor is not None:
+                copia["publicado_por_rating"] = float(
+                    autor.get("rating", copia.get("publicado_por_rating", 5.0))
+                )
+            copia["distancia_metros"] = dist
+            copia["minutos_caminando"] = max(1, int(round(dist / 80.0)))
+            resultado.append(copia)
+
+        resultado.sort(key=lambda item: (item.get("estado") != "abierta", item["distancia_metros"]))
+        return resultado
+
+    def registrar_oferta_trabajo(self, datos: dict[str, Any]) -> dict[str, Any]:
+        """Publica una nueva oportunidad de trabajo con pago estimado en el barrio."""
+        with self._lock:
+            data = self._read_db()
+            centro = (data.get("barrio") or {}).get("centro") or DEFAULT_CENTRO
+            usuarios = data.get("usuarios", [])
+
+            pub_id = datos.get("publicado_por_id")
+            autor = next((u for u in usuarios if u.get("id") == pub_id), None)
+            rating = float(autor.get("rating", 5.0)) if autor else 5.0
+            categoria = datos.get("categoria", "otros")
+
+            lat = float(datos["lat"]) if datos.get("lat") is not None else float(centro["lat"])
+            lng = float(datos["lng"]) if datos.get("lng") is not None else float(centro["lng"])
+
+            nuevo = {
+                "id": f"trab-{uuid.uuid4().hex[:6]}",
+                "publicado_por_id": pub_id,
+                "publicado_por_nombre": (
+                    datos.get("publicado_por_nombre")
+                    or (autor["nombre"] if autor else "Vecino/a del barrio")
+                ).strip(),
+                "publicado_por_rating": rating,
+                "titulo": datos.get("titulo", "Trabajo vecinal").strip(),
+                "descripcion": (datos.get("descripcion") or "").strip(),
+                "categoria": categoria,
+                "pago_estimado": max(0, int(datos.get("pago_estimado", 0))),
+                "modalidad_pago": datos.get("modalidad_pago", "monto_fijo"),
+                "requiere_historial_verificado": bool(
+                    datos.get("requiere_historial_verificado") or categoria == "cuidado_ninos"
+                ),
+                "direccion_ref": (datos.get("direccion_ref") or "Sector del barrio").strip(),
+                "lat": lat,
+                "lng": lng,
+                "estado": "abierta",
+                "creada_en": datetime.now().isoformat(timespec="seconds"),
+            }
+            data.setdefault("ofertas_trabajo", []).insert(0, nuevo)
+            self._write_db(data)
+            return nuevo
+
+    def postular_trabajo(self, trabajo_id: str, datos: dict[str, Any]) -> dict[str, Any]:
+        """Registra una postulación creando un match bilateral que aprueba quien dio el trabajo."""
+        with self._lock:
+            data = self._read_db()
+            trabajos = data.get("ofertas_trabajo", [])
+            trabajo = next((t for t in trabajos if t.get("id") == trabajo_id), None)
+            if trabajo is None:
+                raise KeyError(f"Trabajo '{trabajo_id}' no encontrado.")
+            if trabajo.get("estado") != "abierta":
+                raise ValueError("Esta oportunidad de trabajo ya no está disponible para postular.")
+
+            postulante_id = datos.get("postulante_id")
+            postulante_nombre = (datos.get("postulante_nombre") or "Vecino/a postulante").strip()
+            if (
+                postulante_id
+                and trabajo.get("publicado_por_id")
+                and postulante_id == trabajo.get("publicado_por_id")
+            ):
+                raise ValueError("No puedes postular a tu propia publicación de trabajo.")
+
+            centro = (data.get("barrio") or {}).get("centro") or DEFAULT_CENTRO
+            dest_lat = float(datos["lat"]) if datos.get("lat") is not None else float(centro["lat"])
+            dest_lng = float(datos["lng"]) if datos.get("lng") is not None else float(centro["lng"])
+            orig_lat = float(trabajo.get("lat", centro["lat"]))
+            orig_lng = float(trabajo.get("lng", centro["lng"]))
+            dist = calcular_distancia_metros(orig_lat, orig_lng, dest_lat, dest_lng)
+
+            pago = int(trabajo.get("pago_estimado", 0))
+            pago_txt = f"${pago:,}".replace(",", ".") if pago > 0 else "Conversable"
+            ahora = datetime.now().isoformat(timespec="seconds")
+
+            trabajo["estado"] = "en_evaluacion"
+
+            nuevo_match = {
+                "id": f"match-{uuid.uuid4().hex[:6]}",
+                "accion_id": f"trab-post-{trabajo_id}",
+                "alimento_id": None,
+                "solicitud_id": None,
+                "trabajo_id": trabajo_id,
+                "pilar": "Trabajos del Barrio",
+                "titulo": f"Trabajo ({pago_txt}): {trabajo['titulo']}",
+                "voluntario_id": trabajo.get("publicado_por_id"),
+                "voluntario_nombre": trabajo.get("publicado_por_nombre", "Vecino/a ofertante"),
+                "voluntario_telefono": "",
+                "solicitante_id": postulante_id,
+                "destinatario": postulante_nombre,
+                "direccion_ref": trabajo.get("direccion_ref", "Barrio"),
+                "distancia_metros": dist,
+                "mensaje_propuesto": (
+                    datos.get("mensaje_postulacion")
+                    or f"Hola {trabajo.get('publicado_por_nombre')}, {postulante_nombre} postuló a «{trabajo['titulo']}» ({pago_txt})."
+                ),
+                "lat_origen": orig_lat,
+                "lng_origen": orig_lng,
+                "lat_destino": dest_lat,
+                "lng_destino": dest_lng,
+                "voluntarios_rechazados": [],
+                "estado": "pendiente_aceptacion",
+                "motivo_rechazo": None,
+                "creado_en": ahora,
+                "respondido_en": None,
+            }
+            data.setdefault("matches", []).insert(0, nuevo_match)
+            self._write_db(data)
+            return {"trabajo": trabajo, "match": nuevo_match}
+
+    def obtener_historial_usuario(self, usuario_id: str) -> dict[str, Any]:
+        """Retorna perfil público, calificaciones recibidas y actividad histórica del vecino."""
+        with self._lock:
+            data = self._read_db()
+
+        usuario = next((u for u in data.get("usuarios", []) if u.get("id") == usuario_id), None)
+        if usuario is None:
+            raise KeyError(f"Usuario '{usuario_id}' no encontrado.")
+
+        u_copia = dict(usuario)
+        u_copia["email_enmascarado"] = _enmascarar_email(u_copia.pop("email", ""))
+        u_copia.pop("pin_hash", None)
+
+        uname = (usuario.get("nombre") or "").strip().lower()
+        calificaciones = [
+            c
+            for c in data.get("calificaciones", [])
+            if c.get("evaluado_id") == usuario_id
+            or (uname and (c.get("evaluado_nombre") or "").strip().lower() == uname)
+        ]
+
+        trabajos_pub = [
+            t for t in data.get("ofertas_trabajo", []) if t.get("publicado_por_id") == usuario_id
+        ]
+        comidas_pub = [
+            o for o in data.get("ofertas_alimentos", []) if o.get("ofertante_id") == usuario_id
+        ]
+        matches_usuario = [
+            m
+            for m in data.get("matches", [])
+            if m.get("voluntario_id") == usuario_id
+            or m.get("solicitante_id") == usuario_id
+            or (uname and (m.get("voluntario_nombre") or "").strip().lower() == uname)
+            or (uname and (m.get("destinatario") or "").strip().lower() == uname)
+        ]
+
+        actividad: list[dict[str, Any]] = []
+        for m in matches_usuario:
+            actividad.append(
+                {
+                    "id": m["id"],
+                    "tipo": "match",
+                    "pilar": m.get("pilar", "Comunidad"),
+                    "titulo": m.get("titulo", "Acción vecinal"),
+                    "estado": m.get("estado", "pendiente_aceptacion"),
+                    "rol": (
+                        "Ofertante / Aprueba"
+                        if m.get("voluntario_id") == usuario_id
+                        or (uname and (m.get("voluntario_nombre") or "").strip().lower() == uname)
+                        else "Solicitante / Postulante"
+                    ),
+                    "contraparte": (
+                        m.get("destinatario")
+                        if m.get("voluntario_id") == usuario_id
+                        else m.get("voluntario_nombre")
+                    ),
+                    "fecha": m.get("finalizado_en") or m.get("respondido_en") or m.get("creado_en"),
+                }
+            )
+        for t in trabajos_pub:
+            actividad.append(
+                {
+                    "id": t["id"],
+                    "tipo": "trabajo_publicado",
+                    "pilar": "Trabajos del Barrio",
+                    "titulo": t.get("titulo", "Trabajo publicado"),
+                    "estado": t.get("estado", "abierta"),
+                    "rol": "Publicó oportunidad",
+                    "contraparte": f"${int(t.get('pago_estimado', 0)):,}".replace(",", "."),
+                    "fecha": t.get("creada_en"),
+                }
+            )
+        for o in comidas_pub:
+            actividad.append(
+                {
+                    "id": o["id"],
+                    "tipo": "comida_publicada",
+                    "pilar": "Mesa Compartida",
+                    "titulo": o.get("titulo", "Alimento compartido"),
+                    "estado": o.get("estado", "disponible"),
+                    "rol": "Compartió alimento",
+                    "contraparte": f"{o.get('cantidad_raciones', 1)} raciones",
+                    "fecha": o.get("creada_en"),
+                }
+            )
+
+        actividad.sort(key=lambda item: item.get("fecha") or "", reverse=True)
+
+        return {
+            "usuario": u_copia,
+            "resumen_historial": {
+                "rating": float(usuario.get("rating", 5.0)),
+                "total_calificaciones": int(usuario.get("total_calificaciones", 0)),
+                "ayudas_completadas": int(usuario.get("ayudas_completadas", 0)),
+                "trabajos_publicados": len(trabajos_pub),
+                "comidas_publicadas": len(comidas_pub),
+                "matches_participados": len(matches_usuario),
+                "matches_completados": sum(
+                    1 for m in matches_usuario if m.get("estado") in ("aceptado", "finalizado")
+                ),
+            },
+            "calificaciones_recibidas": calificaciones,
+            "actividad_reciente": actividad[:20],
+        }
+
     # --- Notificaciones ---
 
     def registrar_notificaciones(self, notificaciones: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -661,6 +914,13 @@ class ComunidadRepository:
                             sol["aceptada_en"] = ahora
                             break
 
+                trabajo_id = match_obj.get("trabajo_id")
+                if trabajo_id:
+                    for trab in data.get("ofertas_trabajo", []):
+                        if trab.get("id") == trabajo_id:
+                            trab["estado"] = "en_curso"
+                            break
+
                 vol_id = match_obj.get("voluntario_id")
                 if vol_id:
                     for vol in data.get("voluntarios", []):
@@ -735,6 +995,13 @@ class ComunidadRepository:
                         sol["estado"] = "abierta"
                         break
 
+            trabajo_id = match_obj.get("trabajo_id")
+            if trabajo_id and match_reasignado is None:
+                for trab in data.get("ofertas_trabajo", []):
+                    if trab.get("id") == trabajo_id and trab.get("estado") == "en_evaluacion":
+                        trab["estado"] = "abierta"
+                        break
+
             self._write_db(data)
             return {"match": match_obj, "match_reasignado": match_reasignado}
 
@@ -747,6 +1014,12 @@ class ComunidadRepository:
                 raise KeyError(f"Match '{match_id}' no encontrado.")
             match_obj["estado"] = "finalizado"
             match_obj["finalizado_en"] = datetime.now().isoformat(timespec="seconds")
+            trabajo_id = match_obj.get("trabajo_id")
+            if trabajo_id:
+                for trab in data.get("ofertas_trabajo", []):
+                    if trab.get("id") == trabajo_id:
+                        trab["estado"] = "completada"
+                        break
             self._write_db(data)
             return match_obj
 
@@ -833,6 +1106,12 @@ class ComunidadRepository:
                     if match_obj.get("estado") in ("aceptado", "pendiente_aceptacion"):
                         match_obj["estado"] = "finalizado"
                         match_obj["finalizado_en"] = nueva_cal["creada_en"]
+                        trabajo_id = match_obj.get("trabajo_id")
+                        if trabajo_id:
+                            for trab in data.get("ofertas_trabajo", []):
+                                if trab.get("id") == trabajo_id:
+                                    trab["estado"] = "completada"
+                                    break
 
             self._write_db(data)
             return {
