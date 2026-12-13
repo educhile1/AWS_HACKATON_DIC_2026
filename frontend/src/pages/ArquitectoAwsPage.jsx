@@ -257,7 +257,7 @@ export default function ArquitectoAwsPage({
               className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-600 disabled:opacity-50"
             >
               <Play className="h-4 w-4" />
-              {loading ? 'Ejecutando flujo...' : '▶ Ejecutar flujo completo de demo'}
+              {loading ? 'Ejecutando flujo...' : 'Ejecutar flujo completo de demo'}
             </button>
           </div>
 
@@ -302,7 +302,7 @@ export default function ArquitectoAwsPage({
                 <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[10px] font-extrabold text-sky-300">
                   <Cpu className="h-3 w-3" /> PASO 2 · AMAZON SAGEMAKER
                 </span>
-                <span className="font-mono text-[10px] font-bold text-emerald-300">
+                <span className="shrink-0 whitespace-nowrap font-mono text-[10px] font-bold text-emerald-300">
                   {sagemakerRaw?.modo_ml === 'live' ? 'LIVE' : 'LOCAL'} ·{' '}
                   {sagemakerRaw?.latencia_ms ?? '--'} ms
                 </span>

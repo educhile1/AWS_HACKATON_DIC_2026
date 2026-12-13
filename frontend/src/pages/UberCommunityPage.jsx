@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, Cpu, Eye, HeartHandshake, LogOut, Volume2 } from 'lucide-react'
 import BottomSheetMovil from '../components/uber/BottomSheetMovil'
@@ -71,6 +71,22 @@ export default function UberCommunityPage({
   const [showOnboarding, setShowOnboarding] = useState(false)
   const [showAlertaModal, setShowAlertaModal] = useState(false)
   const [historialUsuarioId, setHistorialUsuarioId] = useState(null)
+  const [headerHeight, setHeaderHeight] = useState(96)
+  const headerRef = useRef(null)
+
+  useEffect(() => {
+    const el = headerRef.current
+    if (!el) return undefined
+    const actualizar = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height)
+      if (h > 0) setHeaderHeight(h)
+    }
+    actualizar()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(actualizar)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
   const [requestingAlimId, setRequestingAlimId] = useState(null)
   const [postulatingTrabId, setPostulatingTrabId] = useState(null)
   const [busyMatchId, setBusyMatchId] = useState(null)
@@ -289,7 +305,7 @@ export default function UberCommunityPage({
       </div>
 
       {/* BARRA SUPERIOR FLOTANTE */}
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-[600] p-3 sm:p-4">
+      <header ref={headerRef} className="pointer-events-none absolute inset-x-0 top-0 z-[600] p-3 sm:p-4">
         <div className="pointer-events-auto mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/70 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">
@@ -418,7 +434,7 @@ export default function UberCommunityPage({
                       </span>
                     )}
                   </div>
-                  <p className="truncate text-xs text-rose-50">
+                  <p className="line-clamp-2 text-xs text-rose-50">
                     {emgActiva.protocolo?.resumen || emgActiva.descripcion}
                   </p>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
@@ -552,7 +568,12 @@ export default function UberCommunityPage({
         )
       })()}
 
-      <PanelDesktop activeTab={activeTab} onChangeTab={setActiveTab} unreadNotifs={unreadNotifs}>
+      <PanelDesktop
+        activeTab={activeTab}
+        onChangeTab={setActiveTab}
+        unreadNotifs={unreadNotifs}
+        topOffset={headerHeight + 6}
+      >
         {panelBody}
       </PanelDesktop>
 
