@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Award, Briefcase, CheckCircle2, Clock, ShieldCheck, Star, Utensils, X } from 'lucide-react'
 import { getHistorialUsuario } from '../../services/api'
-import { calcularInsigniasConfianza } from '../../utils/insignias'
+import VitrinaMedallas, { BadgeRangoVecino } from './VitrinaMedallas'
 
 export default function ModalHistorialUsuario({ open, usuarioId, onClose }) {
   const [data, setData] = useState(null)
@@ -84,7 +84,10 @@ export default function ModalHistorialUsuario({ open, usuarioId, onClose }) {
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="truncate text-sm font-extrabold text-slate-900">{u.nombre}</h3>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h3 className="truncate text-sm font-extrabold text-slate-900">{u.nombre}</h3>
+                    <BadgeRangoVecino usuario={u} resumen={res} />
+                  </div>
                   <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-900">
                     <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
                     {Number(res?.rating || 5).toFixed(1)} ({res?.total_calificaciones || 0})
@@ -93,19 +96,17 @@ export default function ModalHistorialUsuario({ open, usuarioId, onClose }) {
                 <p className="text-[11px] text-slate-500">
                   {u.direccion_ref || 'Villa Esperanza Norte'} · {u.email_enmascarado}
                 </p>
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {calcularInsigniasConfianza(u, res).map((ins) => (
-                    <span
-                      key={ins.id}
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${ins.style}`}
-                    >
-                      {ins.label}
-                    </span>
-                  ))}
-                </div>
                 {u.descripcion && <p className="mt-1.5 text-xs text-slate-700">{u.descripcion}</p>}
               </div>
             </div>
+
+            {/* Rango de juego y Medallas desbloqueables */}
+            <VitrinaMedallas
+              usuario={u}
+              resumen={res}
+              gamificacionBackend={data?.gamificacion}
+              cols={3}
+            />
 
             {/* Métricas de confianza */}
             <div className="grid grid-cols-3 gap-2 text-center">

@@ -154,3 +154,55 @@ def test_historial_usuario_privacidad_y_export_aws(tmp_path: Path, monkeypatch) 
         Path(manifest["artefactos"]["dynamodb_batch_write"]).read_text(encoding="utf-8")
     )
     assert len(ddb["nexovecinal-trabajos-prod"]) == 3
+
+
+def test_gamificacion_rangos_y_desbloqueo_medallas(client: TestClient) -> None:
+    """Un vecino nuevo parte en Bronce (1/6 medallas) y desbloquea medallas + XP al participar."""
+    r_reg = client.post(
+        "/api/usuarios",
+        json={
+            "nombre": "Nuevo Vecino Gamer",
+            "email": "nuevo.gamer@barrio.cl",
+            "pin": "1234",
+            "necesidades": ["Alimentación"],
+            "capacidades": [],
+        },
+    )
+    assert r_reg.status_code == 200
+    uid = r_reg.json()["usuario"]["id"]
+    token = r_reg.json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    g0 = client.get(f"/api/usuarios/{uid}/historial").json()["gamificacion"]
+    assert g0["rango"]["id"] == "bronce"
+    assert g0["rango"]["nivel"] == 1
+    assert g0["medallas_desbloqueadas"] == 1
+    assert g0["total_medallas"] == 6
+    chef_antes = next(m for m in g0["medallas"] if m["id"] == "chef_solidario")
+    assert chef_antes["desbloqueada"] is False
+
+    # Publica una comida -> sube XP y desbloquea medalla Chef Solidario
+    r_al = client.post(
+        "/api/alimentos",
+        data={
+            "titulo": "Sopaipillas vecinales",
+            "ofertante_id": uid,
+            "ofertante_nombre": "Nuevo Vecino Gamer",
+            "disponible_hasta": "21:30",
+        },
+        headers=headers,
+    )
+    assert r_al.status_code == 200
+
+    g1 = client.get(f"/api/usuarios/{uid}/historial").json()["gamificacion"]
+    assert g1["xp"] > g0["xp"]
+    assert g1["medallas_desbloqueadas"] == 2
+    chef_despues = next(m for m in g1["medallas"] if m["id"] == "chef_solidario")
+    assert chef_despues["desbloqueada"] is True
+
+    # Vecino consolidado (Matías, 19 ayudas) tiene rango alto (Platino/Leyenda) y Estrella 5★ activa
+    g_matias = client.get("/api/usuarios/usr-04/historial").json()["gamificacion"]
+    assert g_matias["rango"]["nivel"] >= 4
+    estrella = next(m for m in g_matias["medallas"] if m["id"] == "estrella_barrio")
+    assert estrella["desbloqueada"] is True
+

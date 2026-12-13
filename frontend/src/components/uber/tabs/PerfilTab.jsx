@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { Bell, History, LogOut, RotateCcw, Star, UserCheck, Volume2, VolumeX } from 'lucide-react'
-import { calcularInsigniasConfianza } from '../../../utils/insignias'
 import { leerEnVozAlta } from '../../../utils/voz'
+import VitrinaMedallas, { BadgeRangoVecino } from '../VitrinaMedallas'
 
 export default function PerfilTab({
   usuarioActual,
   usuarios = [],
+  comunidad = null,
   notifsUsuario = [],
   onOpenOnboarding,
   onVerHistorial,
@@ -43,7 +44,10 @@ export default function PerfilTab({
                 {usuarioActual.nombre.charAt(0)}
               </div>
               <div>
-                <h3 className="text-base font-extrabold text-slate-900">{usuarioActual.nombre}</h3>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h3 className="text-base font-extrabold text-slate-900">{usuarioActual.nombre}</h3>
+                  <BadgeRangoVecino usuario={usuarioActual} comunidad={comunidad} />
+                </div>
                 <p className="text-xs text-slate-600">
                   {usuarioActual.email_enmascarado || usuarioActual.email || 'PIN demo: 1234'}
                 </p>
@@ -56,17 +60,6 @@ export default function PerfilTab({
           </div>
 
           <p className="mt-2.5 text-xs text-slate-600">{usuarioActual.descripcion}</p>
-
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {calcularInsigniasConfianza(usuarioActual).map((ins) => (
-              <span
-                key={ins.id}
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${ins.style}`}
-              >
-                {ins.label}
-              </span>
-            ))}
-          </div>
 
           <div className="mt-3 space-y-2 text-xs">
             <div>
@@ -110,6 +103,9 @@ export default function PerfilTab({
           </div>
         </div>
       )}
+
+      {/* Rangos tipo juego y Medallas desbloqueables */}
+      {usuarioActual && <VitrinaMedallas usuario={usuarioActual} comunidad={comunidad} cols={2} />}
 
       {/* Preferencias de avisos y sonido */}
       <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2">
@@ -157,8 +153,9 @@ export default function PerfilTab({
                 }`}
               >
                 <div className="min-w-0 pr-2">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <p className="truncate font-extrabold">{u.nombre}</p>
+                    <BadgeRangoVecino usuario={u} comunidad={comunidad} compact />
                     {u.es_demo && (
                       <span
                         className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${

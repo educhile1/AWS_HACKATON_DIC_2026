@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from services.auth import hash_pin
+from services.gamificacion import calcular_gamificacion_usuario
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = BACKEND_DIR / "data" / "comunidad_db.json"
@@ -797,6 +798,8 @@ class ComunidadRepository:
 
         actividad.sort(key=lambda item: item.get("fecha") or "", reverse=True)
 
+        gamificacion = calcular_gamificacion_usuario(usuario, data)
+
         return {
             "usuario": u_copia,
             "resumen_historial": {
@@ -810,6 +813,7 @@ class ComunidadRepository:
                     1 for m in matches_usuario if m.get("estado") in ("aceptado", "finalizado")
                 ),
             },
+            "gamificacion": gamificacion,
             "calificaciones_recibidas": calificaciones,
             "actividad_reciente": actividad[:20],
         }

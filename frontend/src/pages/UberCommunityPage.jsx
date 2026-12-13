@@ -281,6 +281,7 @@ export default function UberCommunityPage({
         <PerfilTab
           usuarioActual={usuarioActual}
           usuarios={usuarios}
+          comunidad={comunidad}
           notifsUsuario={notifsUsuario}
           onOpenOnboarding={() => setShowOnboarding(true)}
           onVerHistorial={setHistorialUsuarioId}
