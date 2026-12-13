@@ -55,7 +55,11 @@ if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
     Write-Host "[4/4] Dependencias del frontend listas."
 }
 
-$env:VITE_API_URL = "http://localhost:$ApiPort"
+if ($ApiPort -ne 8000) {
+    $env:VITE_API_URL = "http://localhost:$ApiPort"
+} else {
+    Remove-Item Env:VITE_API_URL -ErrorAction SilentlyContinue
+}
 
 Write-Host "Iniciando FastAPI (puerto $ApiPort) y Vite (puerto $WebPort)..." -ForegroundColor Green
 $BackendProc = Start-Process -FilePath $VenvPython -ArgumentList "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "$ApiPort" -WorkingDirectory $BackendDir -PassThru

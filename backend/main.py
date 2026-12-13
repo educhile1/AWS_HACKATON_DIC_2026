@@ -71,11 +71,18 @@ DEFAULT_CORS_ORIGINS = (
     "http://localhost:5173,http://127.0.0.1:5173,"
     "http://localhost:5174,http://127.0.0.1:5174"
 )
+_CUSTOM_CORS = os.getenv("CORS_ORIGINS", "").strip()
 CORS_ORIGINS = [
     origin.strip()
-    for origin in os.getenv("CORS_ORIGINS", DEFAULT_CORS_ORIGINS).split(",")
+    for origin in (_CUSTOM_CORS or DEFAULT_CORS_ORIGINS).split(",")
     if origin.strip()
 ]
+# En desarrollo local (sin CORS_ORIGINS explícito), permitir pruebas desde teléfonos en la misma red Wi-Fi LAN
+LOCAL_LAN_CORS_REGEX = (
+    None
+    if _CUSTOM_CORS
+    else r"^http://(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$"
+)
 
 app = FastAPI(
     title="BarrioVivo AI API",
@@ -86,6 +93,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
+    allow_origin_regex=LOCAL_LAN_CORS_REGEX,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],

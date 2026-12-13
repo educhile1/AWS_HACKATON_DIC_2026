@@ -1,7 +1,17 @@
-export const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(
-  /\/+$/,
-  ''
-)
+function resolveDefaultApiBase() {
+  if (import.meta.env.VITE_API_URL) {
+    return import.meta.env.VITE_API_URL
+  }
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const host = window.location.hostname
+    if (host && host !== 'localhost' && host !== '127.0.0.1') {
+      return `${window.location.protocol}//${host}:8000`
+    }
+  }
+  return 'http://localhost:8000'
+}
+
+export const API_BASE = resolveDefaultApiBase().replace(/\/+$/, '')
 
 export function resolveAssetUrl(url, fallback = '/uploads/alimentos/almuerzo_casero.svg') {
   const target = (url || fallback || '').trim()
