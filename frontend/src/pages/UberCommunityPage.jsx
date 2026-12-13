@@ -81,7 +81,9 @@ export default function UberCommunityPage({
   const [sheetSize, setSheetSize] = useState('mid')
   const [showOnboarding, setShowOnboarding] = useState(false)
   const [showAlertaModal, setShowAlertaModal] = useState(false)
-  const [alertaMinimizada, setAlertaMinimizada] = useState(false)
+  const [alertaMinimizada, setAlertaMinimizada] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  )
   const [historialUsuarioId, setHistorialUsuarioId] = useState(null)
   const [headerHeight, setHeaderHeight] = useState(96)
   const headerRef = useRef(null)
@@ -238,6 +240,7 @@ export default function UberCommunityPage({
           comunidad={comunidad}
           usuarioActual={usuarioActual}
           radioMetros={radioMetros}
+          onChangeRadio={onChangeRadio}
           onSelectPunto={onSelectPunto}
           onSolicitarAlimento={handleSolicitarClick}
           requestingAlimId={requestingAlimId}
@@ -322,7 +325,11 @@ export default function UberCommunityPage({
   )
 
   return (
-    <div className={`relative h-screen w-screen overflow-hidden bg-slate-200 ${easyRead ? 'easy-read' : ''}`}>
+    <div
+      className={`relative h-screen w-screen overflow-hidden bg-slate-200 supports-[height:100dvh]:h-[100dvh] ${
+        easyRead ? 'easy-read' : ''
+      }`}
+    >
       {/* MAPA A PANTALLA COMPLETA */}
       <div className="isolate absolute inset-0 z-0">
         <MapaPantallaCompleta
@@ -340,38 +347,41 @@ export default function UberCommunityPage({
         />
       </div>
 
-      {/* BARRA SUPERIOR FLOTANTE */}
-      <header ref={headerRef} className="pointer-events-none absolute inset-x-0 top-0 z-[600] p-3 sm:p-4">
-        <div className="pointer-events-auto mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/70 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md">
-          <div className="flex items-center gap-2.5">
+      {/* BARRA SUPERIOR FLOTANTE (1 sola fila compacta en móvil; completa en escritorio) */}
+      <header ref={headerRef} className="pointer-events-none absolute inset-x-0 top-0 z-[600] p-2 sm:p-4">
+        <div className="pointer-events-auto mx-auto flex max-w-7xl items-center justify-between gap-2 rounded-2xl border border-white/70 bg-white/95 px-2.5 py-2 shadow-lg backdrop-blur-md sm:px-3.5 sm:py-2.5">
+          <div className="flex min-w-0 items-center gap-2">
             <BrandMark size="sm" />
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
                 <h1 className="inline-flex items-baseline gap-0.5 text-sm font-extrabold tracking-tight text-slate-900 sm:text-base">
                   <span>Barrio</span>
                   <span className="bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent">
                     Vivo
                   </span>
-                  <span className="ml-1 rounded bg-slate-900 px-1 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-300">
+                  <span className="ml-0.5 rounded bg-slate-900 px-1 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-300">
                     AI
                   </span>
                 </h1>
                 {wsConnected && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-extrabold text-emerald-800">
+                  <span
+                    title="Conectado en tiempo real"
+                    className="hidden items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-extrabold text-emerald-800 sm:inline-flex"
+                  >
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
                     En vivo
                   </span>
                 )}
               </div>
-              <p className="hidden text-xs text-slate-600 sm:block">
+              <p className="hidden truncate text-xs text-slate-600 sm:block">
                 {usuarioActual ? `Hola, ${usuarioActual.nombre}` : 'Villa Esperanza Norte'} ·{' '}
                 {puntoBusqueda.direccion}
               </p>
             </div>
           </div>
 
-          {/* Selector de radio */}
-          <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
+          {/* Selector de radio (escritorio/tablet en header; en móvil vive dentro de Explorar para mantener 1 fila limpia) */}
+          <div className="hidden items-center gap-1 rounded-xl bg-slate-100 p-1 md:flex">
             {RADIOS.map((r) => (
               <button
                 key={r}
@@ -386,14 +396,14 @@ export default function UberCommunityPage({
             ))}
           </div>
 
-          {/* Acciones rápidas derecha */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          {/* Acciones rápidas derecha (compactas en móvil para no saltar de línea) */}
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             <button
               type="button"
               onClick={onToggleEasyRead}
               aria-pressed={easyRead}
               aria-label="Activar o desactivar modo letra grande"
-              className={`inline-flex min-h-[38px] items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-extrabold transition ${
+              className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-extrabold transition sm:min-h-[38px] sm:px-2.5 ${
                 easyRead
                   ? 'border-amber-600 bg-amber-500 text-slate-950'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -406,7 +416,7 @@ export default function UberCommunityPage({
             <button
               type="button"
               onClick={() => setShowAlertaModal(true)}
-              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-rose-700"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-rose-600 px-2.5 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-rose-700 sm:min-h-[38px] sm:px-3"
             >
               <AlertTriangle className="h-3.5 w-3.5" />
               <span>Alertar</span>
@@ -414,11 +424,12 @@ export default function UberCommunityPage({
 
             <Link
               to="/arquitecto"
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-extrabold text-sky-900 hover:bg-sky-100"
+              aria-label="Vista Arquitecto AWS"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-2 py-1.5 text-xs font-extrabold text-sky-900 hover:bg-sky-100 sm:min-h-[38px] sm:gap-1.5 sm:px-3"
             >
               <Cpu className="h-3.5 w-3.5 text-sky-700" />
               <span className="hidden md:inline">Vista Arquitecto AWS</span>
-              <span className="md:hidden">AWS</span>
+              <span className="hidden text-[11px] sm:inline md:hidden">AWS</span>
             </Link>
 
             {onLogout && (
@@ -427,7 +438,7 @@ export default function UberCommunityPage({
                 onClick={onLogout}
                 title="Cerrar sesión"
                 aria-label="Cerrar sesión"
-                className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-700 hover:bg-rose-50 hover:text-rose-700"
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-extrabold text-slate-700 hover:bg-rose-50 hover:text-rose-700 sm:min-h-[38px] sm:px-2.5"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 <span className="hidden lg:inline">Salir</span>
@@ -470,31 +481,38 @@ export default function UberCommunityPage({
           return (
             <div
               role="alert"
-              className="pointer-events-auto mx-auto mt-2 max-w-7xl rounded-2xl border-2 border-rose-500 bg-rose-600/95 px-3.5 py-2.5 text-white shadow-xl backdrop-blur-md"
+              className="pointer-events-auto mx-auto mt-1.5 max-w-7xl rounded-2xl border-2 border-rose-500 bg-rose-600/95 px-3 py-2 text-white shadow-xl backdrop-blur-md sm:mt-2 sm:px-3.5 sm:py-2.5"
             >
-              {/* Fila 1: Título + estado + botón minimizar (siempre a ancho completo) */}
-              <div className="flex items-start justify-between gap-2">
+              {/* Fila 1: Título + estado + botón minimizar (ultra-compacto cuando está minimizado en móvil) */}
+              <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-extrabold uppercase tracking-wide leading-snug">
-                    🚨 Alerta Activa ({emgActiva.etiqueta}) — {emgActiva.direccion_ref}
+                  <p className="truncate text-xs font-extrabold uppercase tracking-wide leading-snug sm:whitespace-normal">
+                    🚨 Alerta ({emgActiva.etiqueta}) — {emgActiva.direccion_ref}
                   </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <span className="whitespace-nowrap rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-extrabold">
-                      Confirmaciones ≤ 2 m: {totalConfs}/2
-                    </span>
-                    <span className="whitespace-nowrap rounded-full bg-emerald-400/95 px-2 py-0.5 text-[10px] font-extrabold text-slate-950">
-                      🛡️ {emgActiva.total_vecinos_a_salvo || 0} a salvo
-                    </span>
-                    {distEmg !== null && (
-                      <span
-                        className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                          enRango2m ? 'bg-emerald-300 text-slate-950' : 'bg-amber-300 text-slate-950'
-                        }`}
-                      >
-                        Tu punto: {distEmg.toFixed(1)} m
+                  {!alertaMinimizada ? (
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="whitespace-nowrap rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-extrabold">
+                        Confirmaciones ≤ 2 m: {totalConfs}/2
                       </span>
-                    )}
-                  </div>
+                      <span className="whitespace-nowrap rounded-full bg-emerald-400/95 px-2 py-0.5 text-[10px] font-extrabold text-slate-950">
+                        🛡️ {emgActiva.total_vecinos_a_salvo || 0} a salvo
+                      </span>
+                      {distEmg !== null && (
+                        <span
+                          className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                            enRango2m ? 'bg-emerald-300 text-slate-950' : 'bg-amber-300 text-slate-950'
+                          }`}
+                        >
+                          Tu punto: {distEmg.toFixed(1)} m
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="mt-0.5 truncate text-[11px] font-semibold text-rose-100">
+                      Conf. {totalConfs}/2 · 🛡️ {emgActiva.total_vecinos_a_salvo || 0} a salvo
+                      {distEmg !== null ? ` · a ${distEmg.toFixed(0)} m` : ''}
+                    </p>
+                  )}
                 </div>
 
                 <button
@@ -502,9 +520,9 @@ export default function UberCommunityPage({
                   onClick={() => setAlertaMinimizada((v) => !v)}
                   aria-expanded={!alertaMinimizada}
                   aria-label={alertaMinimizada ? 'Expandir detalles de alerta' : 'Minimizar alerta'}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-white/15 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-white/25"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-white/20 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-white/30"
                 >
-                  <span>{alertaMinimizada ? 'Ver detalles' : 'Minimizar'}</span>
+                  <span>{alertaMinimizada ? 'Ver' : 'Minimizar'}</span>
                   {alertaMinimizada ? (
                     <ChevronDown className="h-3.5 w-3.5" />
                   ) : (
@@ -612,7 +630,11 @@ export default function UberCommunityPage({
                 (matchDestacado.voluntario_nombre || '').trim().toLowerCase())
         )
         return (
-          <div className="pointer-events-auto absolute bottom-36 right-3 z-[550] max-w-xs rounded-2xl border border-emerald-400 bg-white/95 p-3 shadow-2xl backdrop-blur-md md:bottom-6 md:right-6">
+          <div
+            className={`pointer-events-auto fixed bottom-[126px] right-3 z-[550] max-w-[calc(100vw-1.5rem)] rounded-2xl border border-emerald-400 bg-white/95 p-3 shadow-2xl backdrop-blur-md md:absolute md:bottom-6 md:right-6 md:max-w-xs ${
+              sheetSize !== 'collapsed' ? 'hidden md:block' : 'block'
+            }`}
+          >
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
@@ -655,10 +677,12 @@ export default function UberCommunityPage({
         activeTab={activeTab}
         onChangeTab={setActiveTab}
         sheetSize={sheetSize}
+        onSetSheetSize={setSheetSize}
         onCycleSheet={cycleSheet}
         onExpandFromCollapsed={() => {
           if (sheetSize === 'collapsed') setSheetSize('mid')
         }}
+        headerHeight={headerHeight}
         unreadNotifs={unreadNotifs}
       >
         {panelBody}

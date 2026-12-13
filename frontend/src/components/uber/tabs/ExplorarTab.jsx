@@ -23,6 +23,7 @@ export default function ExplorarTab({
   comunidad = null,
   usuarioActual,
   radioMetros,
+  onChangeRadio,
   onSelectPunto,
   onSolicitarAlimento,
   requestingAlimId,
@@ -179,8 +180,31 @@ export default function ExplorarTab({
         </div>
       )}
 
+      {/* Selector compacto de radio solo en móvil (libera el header superior a 1 sola fila) */}
+      {onChangeRadio && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 md:hidden">
+          <span className="text-[11px] font-extrabold text-slate-600">Radio de búsqueda:</span>
+          <div className="flex items-center gap-1">
+            {[300, 500, 1000].map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => onChangeRadio(r)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  radioMetros === r
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-white text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {r >= 1000 ? '1 km' : `${r} m`}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Píldoras de 1 toque */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">
         <button
           type="button"
           onClick={() => onChangeCategoria('comida')}
