@@ -193,3 +193,56 @@ def test_sqlite_persiste_moderacion_y_export_sql_ejecutable(tmp_path: Path) -> N
     assert emg_row is not None and "Sra. Rosa Morales" in emg_row[0]
     conn.close()
 
+
+def test_seed_dummy_dinamico_sqlite_y_procedimientos_postgres(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Valida script dummy SQLite (59 registros, FK OK, horarios dinámicos) y SPs PostgreSQL."""
+    from scripts.seed_dummy_db import POSTGRES_PROC_SQL_PATH, poblar_sqlite_dummy
+
+    db_dummy = tmp_path / "dummy_demo.db"
+    resumen = poblar_sqlite_dummy(db_path=db_dummy)
+
+    assert resumen["integridad_fk_ok"] is True
+    assert resumen["total_registros"] == 59
+    assert resumen["tablas"]["usuarios"] == 8
+    assert resumen["tablas"]["ofertas_alimentos"] == 5
+    assert resumen["tablas"]["ofertas_trabajo"] == 5
+    assert resumen["tablas"]["matches"] == 3
+    assert resumen["tablas"]["mensajes_match"] == 5
+    assert resumen["tablas"]["calificaciones"] == 6
+    assert resumen["tablas"]["emergencia_confirmaciones"] == 1
+
+    # Verificar que la API lee sin errores la BD recién poblada y acepta login demo
+    repo_dummy = ComunidadSQLiteRepository(db_path=db_dummy)
+    monkeypatch.setattr(main, "repo", repo_dummy)
+    monkeypatch.delenv("NEXO_HORA_DEMO", raising=False)
+    c = TestClient(main.app)
+
+    r_al = c.get("/api/alimentos")
+    assert r_al.status_code == 200
+    ofertas = r_al.json()["ofertas"]
+    assert len(ofertas) == 5
+    vigentes = [o for o in ofertas if o["vigente"]]
+    assert len(vigentes) >= 4
+
+    r_login = c.post(
+        "/api/auth/login",
+        json={"email": "ernesto.panaderia@barrio.cl", "pin": "1234"},
+    )
+    assert r_login.status_code == 200
+    assert r_login.json()["usuario"]["id"] == "usr-07"
+
+    # Validar existencia de función + 4 procedimientos almacenados en PostgreSQL
+    pg_sql = POSTGRES_PROC_SQL_PATH.read_text(encoding="utf-8")
+    for simbolo in (
+        "CREATE OR REPLACE FUNCTION fn_hora_limite_hoy",
+        "CREATE OR REPLACE PROCEDURE sp_limpiar_demo_nexovecinal",
+        "CREATE OR REPLACE PROCEDURE sp_poblar_actores_barrio",
+        "CREATE OR REPLACE PROCEDURE sp_poblar_actividad_dinamica_demo",
+        "CREATE OR REPLACE PROCEDURE sp_poblar_demo_nexovecinal",
+        "CALL sp_poblar_demo_nexovecinal(",
+    ):
+        assert simbolo in pg_sql
+
+
