@@ -1,16 +1,16 @@
 import { useId, useState } from 'react'
-import { CheckCircle2, Lock } from 'lucide-react'
+import { CheckCircle2, Lock, Star, X } from 'lucide-react'
 import { calcularProgresoVecino, enriquecerGamificacion } from '../../utils/insignias'
 
 /**
  * Ícono SVG vectorial personalizado estilo medalla de perfil de Discord (24x24).
  */
-export function MedallaSvg({ id, unlocked = true, size = 24 }) {
+export function MedallaSvg({ id, unlocked = true, size = 22 }) {
   const uid = useId().replace(/:/g, '')
   const g1 = `m1-${id}-${uid}`
 
   const commonClass = `shrink-0 transition-transform duration-150 ${
-    unlocked ? 'drop-shadow-sm' : 'opacity-40 grayscale'
+    unlocked ? 'drop-shadow-sm' : 'opacity-35 grayscale'
   }`
 
   if (id === 'primer_paso') {
@@ -130,7 +130,6 @@ export function MedallaSvg({ id, unlocked = true, size = 24 }) {
     )
   }
 
-  // estrella_barrio (Corona / Nitro-style)
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={commonClass} aria-hidden="true">
       <defs>
@@ -149,7 +148,7 @@ export function MedallaSvg({ id, unlocked = true, size = 24 }) {
   )
 }
 
-function EscudoRangoMini({ rango, size = 18 }) {
+function EscudoRangoMini({ rango, size = 16 }) {
   const uid = useId().replace(/:/g, '')
   const gradId = `rank-mini-${uid}`
 
@@ -189,9 +188,6 @@ export function BadgeRangoVecino({ usuario, resumen = null, comunidad = null, co
   )
 }
 
-/**
- * Fila ultra-compacta de mini medallas desbloqueadas (estilo lista de miembros de Discord).
- */
 export function MiniMedallasFila({ usuario, comunidad = null, max = 4 }) {
   const prog = calcularProgresoVecino(usuario, { comunidad })
   if (!prog) return null
@@ -210,18 +206,23 @@ export function MiniMedallasFila({ usuario, comunidad = null, max = 4 }) {
 }
 
 /**
- * Bloque compacto estilo Discord para el perfil:
- * - Bandeja pill horizontal con 6 mini medallas SVG (24px) + popover oscuro en hover/tap.
- * - Barra fina de rango y XP sin ocupar espacio vertical excesivo.
+ * Tarjeta de perfil completa inspirada en Discord:
+ * - Banner superior con degradado del rango actual y rating en glass pill.
+ * - Avatar superpuesto al banner con nivel Nv.X y bandeja de 6 mini-medallas a la derecha.
+ * - Popover oscuro interactivo al pasar el mouse o tocar una medalla.
+ * - Barra unificada de rango + XP (sin duplicar información).
  */
-export default function VitrinaMedallas({
+export function TarjetaPerfilDiscord({
   usuario,
   resumen = null,
   comunidad = null,
   gamificacionBackend = null,
+  children = null,
 }) {
   const [medallaFija, setMedallaFija] = useState(null)
   const [medallaHover, setMedallaHover] = useState(null)
+
+  if (!usuario) return null
 
   const prog =
     enriquecerGamificacion(gamificacionBackend) ||
@@ -230,134 +231,205 @@ export default function VitrinaMedallas({
   if (!prog) return null
 
   const { rango, siguiente_rango: sig, xp, xp_para_siguiente: faltaXp, progreso_pct: pct } = prog
+  const ratingVal = Number(resumen?.rating ?? usuario.rating ?? 5.0).toFixed(1)
+  const totalCalifs = resumen?.total_calificaciones ?? usuario.total_calificaciones
+
   const medallaActivaId = medallaHover || medallaFija
   const medallaDetalle = prog.medallas.find((m) => m.id === medallaActivaId) || null
 
   return (
-    <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
-      {/* Bandeja estilo Discord: pill compacta de mini-medallas */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          role="list"
-          aria-label="Medallas del perfil"
-          className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 bg-slate-100/90 px-2 py-1 shadow-inner"
-        >
-          {prog.medallas.map((m) => {
-            const isSelected = medallaActivaId === m.id
-            return (
-              <button
-                key={m.id}
-                type="button"
-                role="listitem"
-                aria-label={`${m.nombre} (${m.desbloqueada ? 'Desbloqueada' : `Bloqueada ${m.progreso_actual}/${m.progreso_meta}`})`}
-                aria-pressed={medallaFija === m.id}
-                onMouseEnter={() => setMedallaHover(m.id)}
-                onMouseLeave={() => setMedallaHover(null)}
-                onFocus={() => setMedallaHover(m.id)}
-                onBlur={() => setMedallaHover(null)}
-                onClick={() => setMedallaFija((prev) => (prev === m.id ? null : m.id))}
-                className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition hover:scale-110 focus:outline-none ${
-                  isSelected
-                    ? 'bg-slate-900/15 ring-2 ring-slate-900/40'
-                    : 'hover:bg-white/80'
-                }`}
-              >
-                <MedallaSvg id={m.id} unlocked={m.desbloqueada} size={22} />
-                {!m.desbloqueada && (
-                  <span
-                    className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-slate-700 text-white ring-1 ring-white"
-                    aria-hidden="true"
-                  >
-                    <Lock className="h-2 w-2" />
-                  </span>
-                )}
-              </button>
-            )
-          })}
-        </div>
-
-        <span className="text-[11px] font-bold text-slate-500">
-          <strong className="text-slate-800">
-            {prog.medallas_desbloqueadas}/{prog.total_medallas}
-          </strong>{' '}
-          medallas
-        </span>
-      </div>
-
-      {/* Tooltip / Popover oscuro estilo Discord (se muestra al pasar el mouse o tocar una medalla) */}
-      {medallaDetalle && (
-        <div
-          role="status"
-          className="flex items-center gap-2.5 rounded-xl bg-slate-900 px-3 py-2 text-white shadow-lg"
-        >
-          <MedallaSvg id={medallaDetalle.id} unlocked={medallaDetalle.desbloqueada} size={28} />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <p className="text-xs font-extrabold text-white">{medallaDetalle.nombre}</p>
-              {medallaDetalle.desbloqueada ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300">
-                  <CheckCircle2 className="h-3 w-3" />
-                  Desbloqueada
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-slate-700 px-2 py-0.5 text-[10px] font-extrabold text-slate-200">
-                  <Lock className="h-2.5 w-2.5" />
-                  {medallaDetalle.progreso_actual}/{medallaDetalle.progreso_meta}
-                </span>
-              )}
-            </div>
-            <p className="mt-0.5 text-[11px] text-slate-300">
-              {medallaDetalle.desbloqueada
-                ? medallaDetalle.descripcion
-                : `Para desbloquear: ${medallaDetalle.requisito}`}
-            </p>
-            {!medallaDetalle.desbloqueada && (
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-700">
-                <div
-                  className={`h-full rounded-full ${medallaDetalle.bar}`}
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      Math.round(
-                        (Number(medallaDetalle.progreso_actual || 0) /
-                          Math.max(1, Number(medallaDetalle.progreso_meta || 1))) *
-                          100
-                      )
-                    )}%`,
-                  }}
-                />
-              </div>
+    <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+      {/* Banner superior coloreado según el rango (anatomía clásica de Discord) */}
+      <div
+        className={`relative h-[74px] bg-gradient-to-r px-3.5 pt-2.5 ${rango.cardGradient}`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1 rounded-full bg-black/25 px-2 py-0.5 text-[10px] font-extrabold text-white/95 backdrop-blur-sm">
+            <EscudoRangoMini rango={rango} size={13} />
+            {rango.nombre} · {rango.titulo}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-black/25 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-200 backdrop-blur-sm">
+            <Star className="h-3 w-3 fill-amber-300 text-amber-300" />
+            {ratingVal}
+            {totalCalifs != null && (
+              <span className="font-semibold text-white/75">({totalCalifs})</span>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* Barra fina de Rango + XP (compacta, estilo nivel de juego) */}
-      <div className="rounded-xl bg-slate-50 px-2.5 py-2">
-        <div className="flex items-center justify-between gap-2 text-[11px]">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <EscudoRangoMini rango={rango} size={16} />
-            <span className="truncate font-extrabold text-slate-900">
-              Nv.{rango.nivel} {rango.nombre}
-            </span>
-            <span className="hidden truncate text-slate-500 sm:inline">· {rango.titulo}</span>
-          </div>
-          <span className="shrink-0 font-mono text-[11px] font-extrabold text-slate-700">
-            {xp} XP
           </span>
         </div>
-        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+      </div>
+
+      {/* Cuerpo del perfil */}
+      <div className="px-4 pb-4">
+        {/* Fila superpuesta: Avatar a la izquierda + Bandeja de mini-medallas Discord a la derecha */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="relative -mt-7 shrink-0">
+            <div
+              className="flex h-14 w-14 items-center justify-center rounded-full text-lg font-extrabold text-white shadow-md ring-4 ring-white"
+              style={{ backgroundColor: usuario.avatar_color || '#0f172a' }}
+            >
+              {usuario.nombre?.charAt(0) || 'V'}
+            </div>
+            <span
+              title={`Nivel ${rango.nivel} · ${rango.nombre}`}
+              className="absolute -bottom-0.5 -right-1 inline-flex items-center rounded-full bg-slate-900 px-1.5 py-0.5 text-[9px] font-black text-amber-300 ring-2 ring-white"
+            >
+              Nv.{rango.nivel}
+            </span>
+          </div>
+
+          {/* Bandeja pill compacta de 6 mini-medallas SVG sobre el área limpia blanca */}
           <div
-            className={`h-full rounded-full bg-gradient-to-r transition-all duration-500 ${rango.barGradient}`}
-            style={{ width: `${pct}%` }}
-          />
+            role="list"
+            aria-label="Medallas del perfil"
+            className="mt-2 inline-flex items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50 px-1.5 py-1 shadow-sm"
+          >
+            {prog.medallas.map((m) => {
+              const isSelected = medallaActivaId === m.id
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="listitem"
+                  aria-label={`${m.nombre} (${m.desbloqueada ? 'Desbloqueada' : `Bloqueada ${m.progreso_actual}/${m.progreso_meta}`})`}
+                  aria-pressed={medallaFija === m.id}
+                  onMouseEnter={() => setMedallaHover(m.id)}
+                  onMouseLeave={() => setMedallaHover(null)}
+                  onFocus={() => setMedallaHover(m.id)}
+                  onBlur={() => setMedallaHover(null)}
+                  onClick={() => setMedallaFija((prev) => (prev === m.id ? null : m.id))}
+                  className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition hover:scale-110 focus:outline-none ${
+                    isSelected
+                      ? 'bg-slate-900/10 ring-1 ring-slate-400'
+                      : 'hover:bg-white'
+                  }`}
+                >
+                  <MedallaSvg id={m.id} unlocked={m.desbloqueada} size={20} />
+                  {!m.desbloqueada && (
+                    <span
+                      className="absolute bottom-0 right-0 flex h-3 w-3 items-center justify-center rounded-full bg-slate-700 text-white ring-1 ring-slate-50"
+                      aria-hidden="true"
+                    >
+                      <Lock className="h-2 w-2" />
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
         </div>
-        <p className="mt-1 text-[10px] font-semibold text-slate-500">
-          {sig
-            ? `Faltan ${faltaXp} XP para ${sig.nombre} (${sig.titulo}) · Toca una medalla para ver detalle`
-            : 'Rango máximo alcanzado · Toca una medalla para ver detalle'}
-        </p>
+
+        {/* Nombre, ubicación y biografía */}
+        <div className="mt-2.5">
+          <h3 className="text-base font-extrabold leading-tight text-slate-900">
+            {usuario.nombre}
+          </h3>
+          <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+            {usuario.direccion_ref ? `${usuario.direccion_ref} · ` : ''}
+            {usuario.email_enmascarado || usuario.email || 'PIN demo: 1234'}
+          </p>
+          {usuario.descripcion && (
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">{usuario.descripcion}</p>
+          )}
+        </div>
+
+        {/* Popover oscuro estilo Discord (aparece suavemente al pasar el cursor o tocar una medalla) */}
+        {medallaDetalle && (
+          <div
+            role="status"
+            className="mt-2.5 flex items-center gap-2.5 rounded-xl border border-slate-700/80 bg-slate-900 px-3 py-2 text-white shadow-lg"
+          >
+            <MedallaSvg id={medallaDetalle.id} unlocked={medallaDetalle.desbloqueada} size={26} />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <p className="truncate text-xs font-extrabold text-white">{medallaDetalle.nombre}</p>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {medallaDetalle.desbloqueada ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300">
+                      <CheckCircle2 className="h-3 w-3" />
+                      Activa
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-700/90 px-2 py-0.5 text-[10px] font-extrabold text-slate-200">
+                      <Lock className="h-2.5 w-2.5" />
+                      {medallaDetalle.progreso_actual}/{medallaDetalle.progreso_meta}
+                    </span>
+                  )}
+                  {medallaFija && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMedallaFija(null)
+                        setMedallaHover(null)
+                      }}
+                      aria-label="Cerrar detalle de medalla"
+                      className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-300">
+                {medallaDetalle.desbloqueada
+                  ? medallaDetalle.descripcion
+                  : `Para desbloquear: ${medallaDetalle.requisito}`}
+              </p>
+              {!medallaDetalle.desbloqueada && (
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-700">
+                  <div
+                    className={`h-full rounded-full ${medallaDetalle.bar}`}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          (Number(medallaDetalle.progreso_actual || 0) /
+                            Math.max(1, Number(medallaDetalle.progreso_meta || 1))) *
+                            100
+                        )
+                      )}%`,
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Barra de progresión de rango unificada (compacta y limpia) */}
+        <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50/90 px-3 py-2">
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 text-[11px] font-extrabold text-slate-800">
+              {rango.nombre}
+            </span>
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200">
+              <div
+                className={`h-full rounded-full bg-gradient-to-r transition-all duration-500 ${rango.barGradient}`}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <span className="shrink-0 text-[11px] font-bold text-slate-500">
+              {sig ? sig.nombre : 'MÁX'}
+            </span>
+          </div>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[10px] font-semibold text-slate-500">
+            <span>
+              <strong className="font-mono text-slate-700">{xp} XP</strong>
+              {sig ? ` · Faltan ${faltaXp} XP` : ' · Rango máximo'}
+            </span>
+            <span>
+              <strong className="text-slate-700">
+                {prog.medallas_desbloqueadas}/{prog.total_medallas}
+              </strong>{' '}
+              medallas · toca un ícono
+            </span>
+          </div>
+        </div>
+
+        {/* Contenido opcional inferior (necesidades/capacidades y acciones en PerfilTab) */}
+        {children && <div className="mt-3 border-t border-slate-100 pt-3">{children}</div>}
       </div>
     </div>
   )
 }
+
+export default TarjetaPerfilDiscord

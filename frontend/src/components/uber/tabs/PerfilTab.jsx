@@ -1,7 +1,11 @@
 import { useState } from 'react'
-import { Bell, History, LogOut, RotateCcw, Star, UserCheck, Volume2, VolumeX } from 'lucide-react'
+import { Bell, History, LogOut, RotateCcw, UserCheck, Volume2, VolumeX } from 'lucide-react'
 import { leerEnVozAlta } from '../../../utils/voz'
-import VitrinaMedallas, { BadgeRangoVecino, MiniMedallasFila } from '../VitrinaMedallas'
+import {
+  BadgeRangoVecino,
+  MiniMedallasFila,
+  TarjetaPerfilDiscord,
+} from '../VitrinaMedallas'
 
 export default function PerfilTab({
   usuarioActual,
@@ -34,37 +38,8 @@ export default function PerfilTab({
   return (
     <div className="space-y-4">
       {usuarioActual && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <div
-                className="flex h-12 w-12 items-center justify-center rounded-full text-base font-extrabold text-white"
-                style={{ backgroundColor: usuarioActual.avatar_color || '#0f172a' }}
-              >
-                {usuarioActual.nombre.charAt(0)}
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <h3 className="text-base font-extrabold text-slate-900">{usuarioActual.nombre}</h3>
-                  <BadgeRangoVecino usuario={usuarioActual} comunidad={comunidad} />
-                </div>
-                <p className="text-xs text-slate-600">
-                  {usuarioActual.email_enmascarado || usuarioActual.email || 'PIN demo: 1234'}
-                </p>
-              </div>
-            </div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-900">
-              <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
-              {Number(usuarioActual.rating || 5).toFixed(1)}
-            </span>
-          </div>
-
-          <p className="mt-2.5 text-xs text-slate-600">{usuarioActual.descripcion}</p>
-
-          {/* Medallas compactas estilo Discord + barra fina de rango y XP */}
-          <VitrinaMedallas usuario={usuarioActual} comunidad={comunidad} />
-
-          <div className="mt-3 space-y-2 text-xs">
+        <TarjetaPerfilDiscord usuario={usuarioActual} comunidad={comunidad}>
+          <div className="space-y-1.5 text-xs">
             <div>
               <span className="font-bold text-rose-700">Necesita apoyo en: </span>
               <span className="text-slate-700">
@@ -83,12 +58,12 @@ export default function PerfilTab({
             </div>
           </div>
 
-          <div className="mt-3.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
             {onVerHistorial && (
               <button
                 type="button"
                 onClick={() => onVerHistorial(usuarioActual.id)}
-                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-extrabold text-indigo-900 hover:bg-indigo-100"
+                className="flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-extrabold text-indigo-900 hover:bg-indigo-100"
               >
                 <History className="h-4 w-4" />
                 Mi Historial y Reseñas
@@ -98,13 +73,13 @@ export default function PerfilTab({
             <button
               type="button"
               onClick={onOpenOnboarding}
-              className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-100"
+              className="flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-100"
             >
               <UserCheck className="h-4 w-4" />
               Editar Perfil Dual
             </button>
           </div>
-        </div>
+        </TarjetaPerfilDiscord>
       )}
 
       {/* Preferencias de avisos y sonido */}
