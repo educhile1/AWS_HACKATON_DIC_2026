@@ -1,4 +1,4 @@
-# Manual Técnico Integral — NexoVecinal AI (Local + AWS)
+# Manual Técnico Integral — BarrioVivo AI (Local + AWS)
 
 > Guía completa de arquitectura, **modelo relacional de base de datos (15 tablas)**, **procedimientos almacenados y scripts de datos dummy dinámicos por hora**, **uso en entorno local** e **implementación paso a paso en AWS Serverless + RDS + Amplify**.
 
@@ -18,7 +18,7 @@
 
 ## 1. Arquitectura General (Local vs. AWS)
 
-**NexoVecinal AI** fusiona un motor de **Machine Learning predictivo** (Amazon SageMaker / `GradientBoostingClassifier` local con fallback heurístico) con **IA Generativa prescriptiva** (Amazon Bedrock `converse` API / Nova Lite), geolocalización **Haversine** y una interfaz móvil/escritorio estilo **Uber / Uber Eats**.
+**BarrioVivo AI** fusiona un motor de **Machine Learning predictivo** (Amazon SageMaker / `GradientBoostingClassifier` local con fallback heurístico) con **IA Generativa prescriptiva** (Amazon Bedrock `converse` API / Nova Lite), geolocalización **Haversine** y una interfaz móvil/escritorio estilo **Uber / Uber Eats**.
 
 ```mermaid
 flowchart TB

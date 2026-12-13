@@ -78,7 +78,7 @@ CORS_ORIGINS = [
 ]
 
 app = FastAPI(
-    title="NexoVecinal AI API",
+    title="BarrioVivo AI API",
     description="API comunitaria de apoyo mutuo: Uber/Uber Eats vecinal + WebSocket + SageMaker + Bedrock.",
     version="2.2.0",
 )
@@ -492,7 +492,7 @@ async def websocket_barrio(websocket: WebSocket) -> None:
         await websocket.send_json(
             {
                 "event": "connected",
-                "resumen": "Conectado a NexoVecinal en tiempo real",
+                "resumen": "Conectado a BarrioVivo AI en tiempo real",
                 "entidad_id": None,
             }
         )
@@ -508,7 +508,7 @@ async def websocket_barrio(websocket: WebSocket) -> None:
 def root() -> dict[str, str]:
     """Endpoint raíz informativo."""
     return {
-        "servicio": "NexoVecinal AI",
+        "servicio": "BarrioVivo AI",
         "estado": "activo",
         "docs": "/docs",
     }

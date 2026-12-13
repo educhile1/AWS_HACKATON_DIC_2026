@@ -196,7 +196,7 @@ def _tarjeta_sin_cobertura(
             f"El filtrado Haversine estricto en {radio_metros} m excluyó voluntarios más alejados."
         ),
         "mensaje_whatsapp": (
-            f"Aviso de NexoVecinal: necesitamos apoyo de {pilar} en {dest_ubicacion}. "
+            f"Aviso de BarrioVivo AI: necesitamos apoyo de {pilar} en {dest_ubicacion}. "
             f"Ampliando búsqueda a 1000 m para proponer match con un voluntario disponible."
         ),
         "canal_sugerido": "Ampliación de radio recomendada (500 m / 1000 m)",

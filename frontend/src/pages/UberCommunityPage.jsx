@@ -6,10 +6,10 @@ import {
   ChevronUp,
   Cpu,
   Eye,
-  HeartHandshake,
   LogOut,
   Volume2,
 } from 'lucide-react'
+import { BrandMark } from '../components/BrandLogo'
 import BottomSheetMovil from '../components/uber/BottomSheetMovil'
 import MapaPantallaCompleta from '../components/uber/MapaPantallaCompleta'
 import ModalAlertaUrgente from '../components/uber/ModalAlertaUrgente'
@@ -318,13 +318,17 @@ export default function UberCommunityPage({
       <header ref={headerRef} className="pointer-events-none absolute inset-x-0 top-0 z-[600] p-3 sm:p-4">
         <div className="pointer-events-auto mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/70 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">
-              <HeartHandshake className="h-5 w-5" />
-            </div>
+            <BrandMark size="sm" />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-sm font-extrabold tracking-tight text-slate-900 sm:text-base">
-                  NexoVecinal AI
+                <h1 className="inline-flex items-baseline gap-0.5 text-sm font-extrabold tracking-tight text-slate-900 sm:text-base">
+                  <span>Barrio</span>
+                  <span className="bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent">
+                    Vivo
+                  </span>
+                  <span className="ml-1 rounded bg-slate-900 px-1 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-300">
+                    AI
+                  </span>
                 </h1>
                 {wsConnected && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-extrabold text-emerald-800">

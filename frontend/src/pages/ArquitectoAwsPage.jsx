@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { BrandMark } from '../components/BrandLogo'
 import {
   Activity,
   ArrowLeft,
@@ -98,7 +99,7 @@ export default function ArquitectoAwsPage({
   const promptSimuladoBedrock = {
     modelId: 'us.amazon.nova-lite-v1:0',
     system:
-      'Eres NexoVecinal AI, copiloto comunitario cálido y práctico. Traduce probabilidades numéricas de SageMaker en emparejamientos humanos y mensajes WhatsApp claros.',
+      'Eres BarrioVivo AI, copiloto comunitario cálido y práctico. Traduce probabilidades numéricas de SageMaker en emparejamientos humanos y mensajes WhatsApp claros.',
     input_sagemaker: sagemakerRaw
       ? {
           prob_asistencia_mayor: sagemakerRaw.prob_asistencia_mayor,
@@ -123,10 +124,11 @@ export default function ArquitectoAwsPage({
               <ArrowLeft className="h-4 w-4" />
               Volver a la App (Vista Vecino)
             </Link>
+            <BrandMark size="sm" />
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base font-extrabold sm:text-lg">
-                  Vista Arquitecto AWS — NexoVecinal AI
+                  Vista Arquitecto AWS — BarrioVivo AI
                 </h1>
                 <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-bold text-sky-300">
                   <Sparkles className="h-3 w-3" />

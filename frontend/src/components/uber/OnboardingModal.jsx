@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Check, HeartHandshake, MapPin, Sparkles, UserCheck, X } from 'lucide-react'
+import { Check, MapPin, Sparkles, UserCheck, X } from 'lucide-react'
+import { BrandMark } from '../BrandLogo'
 
 const NECESIDADES_OPCIONES = [
   'Alimentación',
@@ -74,12 +75,10 @@ export default function OnboardingModal({
       <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-900 text-white">
-              <HeartHandshake className="h-6 w-6" />
-            </div>
+            <BrandMark size="md" />
             <div>
               <h2 className="text-lg font-extrabold text-slate-900">
-                Bienvenido a NexoVecinal AI
+                Bienvenido a BarrioVivo AI
               </h2>
               <p className="text-xs text-slate-600">
                 Configura tu perfil dual: puedes pedir apoyo, ofrecer ayuda, o ambas.

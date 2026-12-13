@@ -3,7 +3,6 @@ import {
   Check,
   ChevronDown,
   Eye,
-  HeartHandshake,
   KeyRound,
   LogIn,
   Mail,
@@ -13,6 +12,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react'
+import BrandLogo from '../components/BrandLogo'
 import { getDemoUsers, guardarUsuario, loginUsuario } from '../services/api'
 
 const NECESIDADES_OPCIONES = [
@@ -280,20 +280,19 @@ export default function LoginPage({
       {/* Topbar limpia y ordenada */}
       <header className="mx-auto mb-6 flex w-full max-w-3xl flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 text-white">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500 text-slate-950 shadow-lg">
-            <HeartHandshake className="h-5 w-5" />
-          </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-base font-extrabold tracking-tight sm:text-lg">
-                NexoVecinal AI
+              <h1 className="text-base sm:text-lg">
+                <BrandLogo size="md" dark />
               </h1>
               <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-300">
                 <Sparkles className="h-3 w-3" />
                 AWS Ready
               </span>
             </div>
-            <p className="text-xs text-slate-300">Villa Esperanza Norte · Red de apoyo mutuo</p>
+            <p className="mt-0.5 pl-[50px] text-xs text-slate-300">
+              Villa Esperanza Norte · Red de apoyo mutuo
+            </p>
           </div>
         </div>
 
@@ -514,7 +513,7 @@ export default function LoginPage({
                 className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 px-4 py-3 text-sm font-extrabold text-white shadow-md transition hover:bg-emerald-600 disabled:opacity-50"
               >
                 <LogIn className="h-4 w-4" />
-                {submitting ? 'Verificando sesión...' : 'Ingresar a NexoVecinal AI'}
+                {submitting ? 'Verificando sesión...' : 'Ingresar a BarrioVivo AI'}
               </button>
 
               {demoHabilitado && (

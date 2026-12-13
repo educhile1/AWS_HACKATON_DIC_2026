@@ -282,14 +282,14 @@ export default function App() {
           if (msg.event === 'emergencia_creada') {
             emitirPitidoAlerta()
             if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-              new Notification('NexoVecinal AI — Alerta Urgente', { body: msg.resumen })
+              new Notification('BarrioVivo AI — Alerta Urgente', { body: msg.resumen })
             }
           } else if (
             msg.event === 'match_actualizado' &&
             typeof Notification !== 'undefined' &&
             Notification.permission === 'granted'
           ) {
-            new Notification('NexoVecinal AI — Actualización de Match', { body: msg.resumen })
+            new Notification('BarrioVivo AI — Actualización de Match', { body: msg.resumen })
           }
 
           if (msg.resumen) {
@@ -699,7 +699,7 @@ export default function App() {
   if (verificandoSesion) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-950 text-sm font-bold text-white">
-        Verificando sesión de NexoVecinal AI...
+        Verificando sesión de BarrioVivo AI...
       </div>
     )
   }
@@ -708,7 +708,7 @@ export default function App() {
     <Suspense
       fallback={
         <div className="flex h-screen items-center justify-center bg-amber-50 text-sm font-bold text-slate-700">
-          Cargando NexoVecinal AI...
+          Cargando BarrioVivo AI...
         </div>
       }
     >

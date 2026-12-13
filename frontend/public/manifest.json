@@ -1,6 +1,6 @@
 {
-  "name": "NexoVecinal AI",
-  "short_name": "NexoVecinal",
+  "name": "BarrioVivo AI",
+  "short_name": "BarrioVivo",
   "description": "Copiloto comunitario de apoyo mutuo con IA predictiva y generativa",
   "start_url": "/",
   "display": "standalone",

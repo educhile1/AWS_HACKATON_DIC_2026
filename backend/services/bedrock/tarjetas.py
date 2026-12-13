@@ -108,7 +108,7 @@ def _construir_tarjeta_cuidado_mayor(
         )
         titulo = "Retiro de farmacia y acompañamiento prioritario"
         mensaje = (
-            f"Hola {dest_nombre}, le escribe {voluntario['nombre']} de NexoVecinal (a {dist_exacta} m). "
+            f"Hola {dest_nombre}, le escribe {voluntario['nombre']} de BarrioVivo AI (a {dist_exacta} m). "
             f"Puedo pasar a ayudarle con su pedido para que no tenga que salir. ¿Confirmamos el horario?"
         )
     elif lluvia or temp <= 12:

@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 PILARES_VALIDOS = ("Cuidado Mayor", "Mesa Compartida", "Manos del Barrio")
 
 SYSTEM_PROMPT = (
-    "Eres NexoVecinal AI, un copiloto comunitario cálido, claro y práctico para vecinos sin "
+    "Eres BarrioVivo AI, un copiloto comunitario cálido, claro y práctico para vecinos sin "
     "conocimientos técnicos. Responde SIEMPRE y SOLO con un objeto JSON válido, sin texto extra."
 )
 

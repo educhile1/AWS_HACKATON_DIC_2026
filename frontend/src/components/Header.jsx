@@ -1,17 +1,16 @@
-import { Eye, HeartHandshake, Sparkles, Wifi, WifiOff } from 'lucide-react'
+import { Eye, Sparkles, Wifi, WifiOff } from 'lucide-react'
+import { BrandMark } from './BrandLogo'
 
 export default function Header({ easyRead, onToggleEasyRead, backendOnline, barrioNombre }) {
   return (
     <header className="sticky top-0 z-30 border-b border-amber-200/80 bg-white/95 backdrop-blur-md">
       <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <div className="flex items-center gap-3.5">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-600 text-white shadow-md shadow-orange-200">
-            <HeartHandshake className="h-6 w-6" />
-          </div>
+          <BrandMark size="md" />
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
-                NexoVecinal AI
+                BarrioVivo AI
               </h1>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-sky-800">
                 <Sparkles className="h-3.5 w-3.5 text-sky-600" />

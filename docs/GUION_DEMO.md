@@ -1,4 +1,4 @@
-# Guion Oficial de Presentación (4 min 30 s) — NexoVecinal AI
+# Guion Oficial de Presentación (4 min 30 s) — BarrioVivo AI
 
 > **Duración total:** 4 minutos 30 segundos (margen de 30 s bajo el límite de 5 minutos del Reto 1).  
 > **Idea fuerza:** *"Un número frío de probabilidad no le resuelve la tarde a un vecino; un copiloto que combina Machine Learning predictivo + IA Generativa humana + geolocalización, sí."*
@@ -7,13 +7,13 @@
 
 ## 0:00 – 0:45 · El Dolor Comunitario y la Propuesta del Reto 1
 - **Mensaje clave:** En nuestros barrios existen adultos mayores aislados, comercios que pierden comida fresca al cierre y vecinos con herramientas u oficios dispuestos a ayudar. El problema no es la falta de solidaridad, es la **descoordinación en tiempo real**.
-- **Conexión técnica Reto 1:** Si un modelo predictivo arroja `prob_asistencia_mayor = 0.99`, ese número crudo no dice *a quién*, *a cuántos metros* ni *cómo hablarle* a una persona mayor. **NexoVecinal AI** conecta **Amazon SageMaker** (predicción de riesgo y demanda) con **Amazon Bedrock** (emparejamiento explicable, mensajes humanos y protocolos) sobre una experiencia móvil tipo **Uber / Uber Eats**.
+- **Conexión técnica Reto 1:** Si un modelo predictivo arroja `prob_asistencia_mayor = 0.99`, ese número crudo no dice *a quién*, *a cuántos metros* ni *cómo hablarle* a una persona mayor. **BarrioVivo AI** conecta **Amazon SageMaker** (predicción de riesgo y demanda) con **Amazon Bedrock** (emparejamiento explicable, mensajes humanos y protocolos) sobre una experiencia móvil tipo **Uber / Uber Eats**.
 
 ---
 
 ## 0:45 – 2:45 · Demo en Vivo en la App Vecinal (`/login` → `/`)
 1. **Ingreso en 1 clic (`0:45 – 1:05`):**
-   - Abrir la app en vista móvil (`375px` en DevTools o celular) y mostrar la sección **"Probar la app en 1 clic"**.
+   - Abrir la app en vista móvil (`375px` en DevTools o celular) y mostrar el menú discreto **"Usuarios de prueba"** en la esquina superior derecha.
    - Entrar como **👵 Adulta Mayor (Sra. Rosa Morales)** y activar **Letra Grande**.
 2. **Uber Eats Solidario + Accesibilidad por Voz (`1:05 – 1:45`):**
    - En **Explorar → 🍲 Comida**, mostrar la tarjeta 16:9 con badge `GRATIS`, `LISTA PARA SERVIR`, `✓ Foto verificada segura` (Amazon Rekognition / S3 Presigned URL), `porciones_disponibles`, `hora_limite_retiro` y el botón **🔊 Escuchar resumen**.
@@ -38,4 +38,4 @@
 
 ## 4:00 – 4:30 · Impacto Social, Métricas y Cierre
 - Señalar el **Tablero de Impacto Comunitario en Vivo** (raciones compartidas, adultos mayores acompañados, oficios/trabajos coordinados y confianza promedio del barrio) y las métricas reales del modelo ML sobre el dataset sintético de 2.500 registros (transparencia técnica explícita).
-- **Cierre:** *"NexoVecinal AI demuestra que cuando combinamos predicción en Amazon SageMaker con empatía accionable en Amazon Bedrock, la nube deja de ser solo infraestructura y se convierte en red de apoyo para el barrio."*
+- **Cierre:** *"BarrioVivo AI demuestra que cuando combinamos predicción en Amazon SageMaker con empatía accionable en Amazon Bedrock, la nube deja de ser solo infraestructura y se convierte en red de apoyo para el barrio."*

@@ -1,4 +1,4 @@
-# NexoVecinal AI — Copiloto Comunitario Inteligente (Reto 1 AWS)
+# BarrioVivo AI — Copiloto Comunitario Inteligente (Reto 1 AWS)
 
 > **Solución Serverless para el Reto 1 (Copilotos Inteligentes: Amazon SageMaker + Amazon Bedrock).**  
 > Demuestra cómo transformar probabilidades numéricas frías de Machine Learning en emparejamientos vecinales deterministas, mensajes humanos cálidos y protocolos de resguardo en tiempo real, con una UX estilo **Uber / Uber Eats**.
@@ -7,7 +7,7 @@
 
 ## El Problema (Reto 1) y los 4 Flujos Comunitarios
 
-Una probabilidad estadística aislada (ej. `prob_asistencia_mayor = 0.94`) no ayuda a una vecina mayor que no puede salir con lluvia. **NexoVecinal AI** cierra esa brecha conectando:
+Una probabilidad estadística aislada (ej. `prob_asistencia_mayor = 0.94`) no ayuda a una vecina mayor que no puede salir con lluvia. **BarrioVivo AI** cierra esa brecha conectando:
 
 1. **Cuidado Mayor:** Acompañamiento, compras y recordatorios para adultos mayores con **Letra Grande (`min-height: 52px`)**, lectura en voz alta y **dictado por voz (`🎙️ Hablar pedido`)**.
 2. **Mesa Compartida:** Rescate de excedentes de alimentos y comida casera estilo **Uber Eats**, con control automático de `porciones_disponibles`, `hora_limite_retiro`, **Presigned URLs privadas en S3** y moderación con **Amazon Rekognition**.
