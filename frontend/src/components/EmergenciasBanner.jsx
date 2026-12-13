@@ -21,9 +21,23 @@ const TIPOS_EMERGENCIA = [
   { value: 'animal_perdido', label: 'Animal / Mascota perdida', Icon: PawPrint, color: 'bg-orange-600' },
 ]
 
+function distanciaMetrosExacta(lat1, lng1, lat2, lng2) {
+  if (lat1 == null || lng1 == null || lat2 == null || lng2 == null) return null
+  const R = 6371000
+  const toRad = (deg) => (deg * Math.PI) / 180
+  const dLat = toRad(Number(lat2) - Number(lat1))
+  const dLng = toRad(Number(lng2) - Number(lng1))
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(Number(lat1))) * Math.cos(toRad(Number(lat2))) * Math.sin(dLng / 2) ** 2
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+  return R * c
+}
+
 export default function EmergenciasBanner({
   emergencias = [],
   puntoBusqueda,
+  onSelectPunto,
   onCrearEmergencia,
   onConfirmarControlEmergencia,
   onEstoyASalvo,
@@ -209,20 +223,9 @@ export default function EmergenciasBanner({
                   <h3 className="mt-2 text-sm font-extrabold text-slate-900">{emg.titulo}</h3>
                   <p className="mt-1 text-xs leading-relaxed text-slate-700">{emg.descripcion}</p>
                   <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-slate-500">
-                    <MapPin className="h-3.5 w-3.5 text-rose-600" />
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-rose-600" />
                     {emg.direccion_ref} · Reporta: {emg.reportado_por}
                   </p>
-                  <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] font-extrabold">
-                    <a href="tel:132" className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-800">
-                      🚒 132 Bomberos
-                    </a>
-                    <a href="tel:133" className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-800">
-                      🚓 133 Policía
-                    </a>
-                    <a href="tel:131" className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-sky-900">
-                      🚑 131 Ambulancia
-                    </a>
-                  </div>
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-rose-100 pt-2.5">
@@ -231,7 +234,7 @@ export default function EmergenciasBanner({
                       type="button"
                       disabled={loading}
                       onClick={() => onEstoyASalvo(emg.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-400 bg-emerald-100 px-2.5 py-1 text-[11px] font-extrabold text-emerald-950 hover:bg-emerald-200"
+                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-400 bg-emerald-100 px-2.5 py-1 text-[11px] font-extrabold text-emerald-950 hover:bg-emerald-200 disabled:opacity-50"
                     >
                       🛡️ Estoy a salvo
                     </button>
@@ -239,7 +242,7 @@ export default function EmergenciasBanner({
                   <button
                     type="button"
                     onClick={() => handleCopy(emg)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                    className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
                   >
                     {copiedId === emg.id ? (
                       <>
@@ -254,19 +257,48 @@ export default function EmergenciasBanner({
                     )}
                   </button>
 
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() =>
-                      onConfirmarControlEmergencia
-                        ? onConfirmarControlEmergencia(emg.id, puntoBusqueda)
-                        : onResolverEmergencia(emg.id)
+                  {(() => {
+                    const dist = distanciaMetrosExacta(
+                      puntoBusqueda?.lat,
+                      puntoBusqueda?.lng,
+                      emg.lat,
+                      emg.lng
+                    )
+                    const enRango2m = dist !== null && dist <= 2.0
+                    if (!enRango2m && onSelectPunto && onConfirmarControlEmergencia) {
+                      return (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSelectPunto({
+                              lat: emg.lat,
+                              lng: emg.lng,
+                              direccion: emg.direccion_ref,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-800 hover:bg-rose-100"
+                        >
+                          <MapPin className="h-3.5 w-3.5" />
+                          Acercarme al punto ({dist != null ? `${dist.toFixed(1)} m` : '≤ 2 m'})
+                        </button>
+                      )
                     }
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Confirmar Control (≤ 2 m)
-                  </button>
+                    return (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() =>
+                          onConfirmarControlEmergencia
+                            ? onConfirmarControlEmergencia(emg.id, puntoBusqueda)
+                            : onResolverEmergencia(emg.id)
+                        }
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Confirmar Control (≤ 2 m)
+                      </button>
+                    )
+                  })()}
                 </div>
               </div>
             )

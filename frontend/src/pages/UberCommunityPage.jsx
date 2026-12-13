@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Cpu, Eye, HeartHandshake, LogOut, Volume2 } from 'lucide-react'
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Cpu,
+  Eye,
+  HeartHandshake,
+  LogOut,
+  Volume2,
+} from 'lucide-react'
 import BottomSheetMovil from '../components/uber/BottomSheetMovil'
 import MapaPantallaCompleta from '../components/uber/MapaPantallaCompleta'
 import ModalAlertaUrgente from '../components/uber/ModalAlertaUrgente'
@@ -70,6 +79,7 @@ export default function UberCommunityPage({
   const [sheetSize, setSheetSize] = useState('mid')
   const [showOnboarding, setShowOnboarding] = useState(false)
   const [showAlertaModal, setShowAlertaModal] = useState(false)
+  const [alertaMinimizada, setAlertaMinimizada] = useState(false)
   const [historialUsuarioId, setHistorialUsuarioId] = useState(null)
   const [headerHeight, setHeaderHeight] = useState(96)
   const headerRef = useRef(null)
@@ -407,112 +417,146 @@ export default function UberCommunityPage({
           )
           const enRango2m = distEmg !== null && distEmg <= 2.0
           const totalConfs = emgActiva.total_confirmaciones_cierre || 0
+          const uidActual = usuarioActual?.id
+          const nombreActualNorm = (usuarioActual?.nombre || '').trim().toLowerCase()
+
+          const yaASalvo = Boolean(
+            (emgActiva.vecinos_a_salvo || []).some(
+              (v) =>
+                (uidActual && v.usuario_id === uidActual) ||
+                (nombreActualNorm &&
+                  (v.usuario_nombre || '').trim().toLowerCase() === nombreActualNorm)
+            )
+          )
+          const yaConfirmoControl = Boolean(
+            (emgActiva.confirmaciones_cierre || []).some(
+              (c) =>
+                (uidActual && c.usuario_id === uidActual) ||
+                (nombreActualNorm &&
+                  (c.usuario_nombre || '').trim().toLowerCase() === nombreActualNorm)
+            )
+          )
+
           return (
             <div
               role="alert"
-              className="pointer-events-auto mx-auto mt-2 max-w-7xl rounded-2xl border-2 border-rose-500 bg-rose-600/95 px-4 py-2.5 text-white shadow-xl backdrop-blur-md"
+              className="pointer-events-auto mx-auto mt-2 max-w-7xl rounded-2xl border-2 border-rose-500 bg-rose-600/95 px-3.5 py-2.5 text-white shadow-xl backdrop-blur-md"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Fila 1: Título + estado + botón minimizar (siempre a ancho completo) */}
+              <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-xs font-extrabold uppercase tracking-wide">
-                      🚨 Alerta Vecinal Activa ({emgActiva.etiqueta}) — {emgActiva.direccion_ref}
-                    </p>
-                    <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-extrabold">
+                  <p className="text-xs font-extrabold uppercase tracking-wide leading-snug">
+                    🚨 Alerta Activa ({emgActiva.etiqueta}) — {emgActiva.direccion_ref}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="whitespace-nowrap rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-extrabold">
                       Confirmaciones ≤ 2 m: {totalConfs}/2
                     </span>
-                    <span className="rounded-full bg-emerald-400/90 px-2 py-0.5 text-[10px] font-extrabold text-slate-950">
+                    <span className="whitespace-nowrap rounded-full bg-emerald-400/95 px-2 py-0.5 text-[10px] font-extrabold text-slate-950">
                       🛡️ {emgActiva.total_vecinos_a_salvo || 0} a salvo
                     </span>
                     {distEmg !== null && (
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                          enRango2m ? 'bg-emerald-400 text-slate-950' : 'bg-amber-300 text-slate-950'
+                        className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                          enRango2m ? 'bg-emerald-300 text-slate-950' : 'bg-amber-300 text-slate-950'
                         }`}
                       >
                         Tu punto: {distEmg.toFixed(1)} m
                       </span>
                     )}
                   </div>
-                  <p className="line-clamp-2 text-xs text-rose-50">
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setAlertaMinimizada((v) => !v)}
+                  aria-expanded={!alertaMinimizada}
+                  aria-label={alertaMinimizada ? 'Expandir detalles de alerta' : 'Minimizar alerta'}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-white/15 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-white/25"
+                >
+                  <span>{alertaMinimizada ? 'Ver detalles' : 'Minimizar'}</span>
+                  {alertaMinimizada ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+
+              {/* Fila 2 y 3: Descripción completa + acciones claras (ocultables al minimizar) */}
+              {!alertaMinimizada && (
+                <>
+                  <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-rose-50">
                     {emgActiva.protocolo?.resumen || emgActiva.descripcion}
                   </p>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
-                    <a
-                      href="tel:132"
-                      className="inline-flex items-center rounded-lg bg-white/15 px-2 py-1 text-white hover:bg-white/25"
-                    >
-                      🚒 132 Bomberos
-                    </a>
-                    <a
-                      href="tel:133"
-                      className="inline-flex items-center rounded-lg bg-white/15 px-2 py-1 text-white hover:bg-white/25"
-                    >
-                      🚓 133 Policía
-                    </a>
-                    <a
-                      href="tel:131"
-                      className="inline-flex items-center rounded-lg bg-white/15 px-2 py-1 text-white hover:bg-white/25"
-                    >
-                      🚑 131 Ambulancia
-                    </a>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-label="Escuchar resumen de alerta"
-                    onClick={() =>
-                      leerEnVozAlta(
-                        `Alerta vecinal de ${emgActiva.etiqueta} en ${emgActiva.direccion_ref}. ${
-                          emgActiva.protocolo?.resumen || emgActiva.descripcion
-                        }`
-                      )
-                    }
-                    className="inline-flex h-8 items-center justify-center gap-1 rounded-xl bg-white/20 px-2.5 text-[11px] font-extrabold text-white hover:bg-white/30"
-                  >
-                    <Volume2 className="h-4 w-4" />
-                    <span className="hidden sm:inline">Escuchar resumen</span>
-                  </button>
-                  {onEstoyASalvo && (
+
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      disabled={loading}
-                      onClick={() => onEstoyASalvo(emgActiva.id)}
-                      className="shrink-0 rounded-xl bg-emerald-400 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-emerald-300 disabled:opacity-50"
-                    >
-                      🛡️ Estoy a salvo
-                    </button>
-                  )}
-                  {!enRango2m && (
-                    <button
-                      type="button"
+                      aria-label="Escuchar resumen de alerta"
                       onClick={() =>
-                        onSelectPunto({
-                          lat: emgActiva.lat,
-                          lng: emgActiva.lng,
-                          direccion: emgActiva.direccion_ref,
-                        })
+                        leerEnVozAlta(
+                          `Alerta vecinal de ${emgActiva.etiqueta} en ${emgActiva.direccion_ref}. ${
+                            emgActiva.protocolo?.resumen || emgActiva.descripcion
+                          }`
+                        )
                       }
-                      className="shrink-0 rounded-xl bg-white/20 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-white/30"
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-white/20 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-white/30"
                     >
-                      📍 Ir al punto (demo)
+                      <Volume2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>Escuchar</span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() =>
-                      onConfirmarControlEmergencia
-                        ? onConfirmarControlEmergencia(emgActiva.id, puntoBusqueda)
-                        : onResolverEmergencia(emgActiva.id)
-                    }
-                    className="shrink-0 rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                  >
-                    Confirmar control (≤ 2 m)
-                  </button>
-                </div>
-              </div>
+
+                    {onEstoyASalvo && (
+                      <button
+                        type="button"
+                        disabled={loading || yaASalvo}
+                        onClick={() => onEstoyASalvo(emgActiva.id)}
+                        className={`whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                          yaASalvo
+                            ? 'cursor-default bg-emerald-500/35 text-emerald-50'
+                            : 'bg-emerald-400 text-slate-950 hover:bg-emerald-300 disabled:opacity-50'
+                        }`}
+                      >
+                        {yaASalvo ? '✓ A salvo confirmado' : '🛡️ Estoy a salvo'}
+                      </button>
+                    )}
+
+                    {yaConfirmoControl ? (
+                      <span className="whitespace-nowrap rounded-xl bg-white/20 px-3 py-1.5 text-xs font-extrabold text-white">
+                        ✓ Tu confirmación (≤ 2 m) registrada
+                      </span>
+                    ) : !enRango2m ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSelectPunto({
+                            lat: emgActiva.lat,
+                            lng: emgActiva.lng,
+                            direccion: emgActiva.direccion_ref,
+                          })
+                        }
+                        className="whitespace-nowrap rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-rose-700 hover:bg-rose-50"
+                      >
+                        📍 Acercarme al punto para confirmar
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() =>
+                          onConfirmarControlEmergencia
+                            ? onConfirmarControlEmergencia(emgActiva.id, puntoBusqueda)
+                            : onResolverEmergencia(emgActiva.id)
+                        }
+                        className="whitespace-nowrap rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-emerald-800 shadow-sm hover:bg-emerald-50 disabled:opacity-50"
+                      >
+                        ✓ Confirmar control (≤ 2 m)
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           )
         })()}

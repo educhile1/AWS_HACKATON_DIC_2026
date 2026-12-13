@@ -22,7 +22,7 @@
 3. **Match Bilateral en 2 Pestañas + Emergencia Segura (`1:45 – 2:45`):**
    - En la segunda pestaña logueada como **🍲 Carlos Riquelme**, abrir **En Curso**, pulsar **"Ver historial"** para revisar reseñas previas, **Aceptar Match** y enviar la respuesta rápida **"Voy en camino 🚶"** por el chat privado (sin exponer teléfonos).
    - Finalizar y calificar (`5 estrellas`) mostrando cómo se actualizan reputación e insignias.
-   - Pulsar **🚨 Alertar**, mostrar la confirmación de seguridad en 2 pasos, los accesos directos `132 / 133 / 131` y el botón **🛡️ Estoy a salvo**.
+   - Pulsar **🚨 Alertar**, mostrar la confirmación de seguridad en 2 pasos, el botón **🛡️ Estoy a salvo**, el flujo contextual **Acercarme al punto → Confirmar control (≤ 2 m)** y la opción **Minimizar** del banner.
 
 ---
 

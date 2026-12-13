@@ -476,6 +476,7 @@ export default function ArquitectoAwsPage({
         <EmergenciasBanner
           emergencias={emergencias}
           puntoBusqueda={puntoBusqueda}
+          onSelectPunto={onSelectPunto}
           onCrearEmergencia={onCrearEmergencia}
           onConfirmarControlEmergencia={onConfirmarControlEmergencia}
           onEstoyASalvo={onEstoyASalvo}

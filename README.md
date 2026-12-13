@@ -12,7 +12,7 @@ Una probabilidad estadística aislada (ej. `prob_asistencia_mayor = 0.94`) no ay
 1. **Cuidado Mayor:** Acompañamiento, compras y recordatorios para adultos mayores con **Letra Grande (`min-height: 52px`)**, lectura en voz alta y **dictado por voz (`🎙️ Hablar pedido`)**.
 2. **Mesa Compartida:** Rescate de excedentes de alimentos y comida casera estilo **Uber Eats**, con control automático de `porciones_disponibles`, `hora_limite_retiro`, **Presigned URLs privadas en S3** y moderación con **Amazon Rekognition**.
 3. **Manos del Barrio & Trabajos Vecinales:** Banco de tiempo, oficios, herramientas y micro-trabajos con pago estimado e **historial verificable de calificaciones** antes de aceptar.
-4. **Emergencias Comunitarias Seguras:** Confirmación en 2 pasos al enviar, teléfonos de emergencia (`132 / 133 / 131`), botón **"Estoy a salvo"** y cierre comunitario en terreno (`≤ 2 m`).
+4. **Emergencias Comunitarias Seguras:** Confirmación en 2 pasos al enviar, banner minimizable con lectura en voz alta, botón **"Estoy a salvo"** y cierre comunitario en terreno (`≤ 2 m`).
 
 ---
 
