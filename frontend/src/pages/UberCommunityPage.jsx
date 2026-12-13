@@ -44,6 +44,8 @@ export default function UberCommunityPage({
   usuarioActual,
   onCambiarUsuario,
   onGuardarPerfil,
+  onGuardarPreferenciasNotif,
+  onMarcarNotifsLeidas,
   onLogout,
   puntoBusqueda,
   onSelectPunto,
@@ -135,10 +137,33 @@ export default function UberCommunityPage({
   )
 
   const notifsUsuario = useMemo(() => {
-    if (!usuarioActual) return notificaciones.slice(0, 8)
-    const propias = notificaciones.filter((n) => n.usuario_id === usuarioActual.id)
-    return (propias.length > 0 ? propias : notificaciones).slice(0, 8)
+    if (!usuarioActual) return notificaciones.slice(0, 12)
+    const prefs = usuarioActual.preferencias_notificaciones || {
+      alimentos: true,
+      trabajos: true,
+      cuidado_mayor: true,
+      manos_barrio: true,
+      emergencias: true,
+    }
+    const propias = notificaciones.filter((n) => {
+      if (n.usuario_id && n.usuario_id !== usuarioActual.id) return false
+      const tipo = (n.tipo || '').toLowerCase()
+      // Emergencias jamás se ocultan ni son opcionales
+      if (tipo === 'emergencia' || tipo === 'emergencias') return true
+      if (tipo === 'alimento' || tipo === 'alimentos') return prefs.alimentos !== false
+      if (tipo === 'trabajo' || tipo === 'trabajos') return prefs.trabajos !== false
+      if (tipo === 'cuidado_mayor') return prefs.cuidado_mayor !== false
+      if (tipo === 'manos_barrio') return prefs.manos_barrio !== false
+      return true
+    })
+    return propias.slice(0, 12)
   }, [notificaciones, usuarioActual])
+
+  const unreadNotifs = useMemo(() => {
+    const noLeidas = notifsUsuario.filter((n) => !n.leida).length
+    if (noLeidas > 0) return noLeidas
+    return Math.max(0, notifsUsuario.length - seenNotifsCount)
+  }, [notifsUsuario, seenNotifsCount])
 
   useEffect(() => {
     if (activeTab === 'perfil' && notifsUsuario.length !== seenNotifsCount) {
@@ -146,8 +171,6 @@ export default function UberCommunityPage({
       localStorage.setItem('nexovecinal_seen_notifs', String(notifsUsuario.length))
     }
   }, [activeTab, notifsUsuario.length, seenNotifsCount])
-
-  const unreadNotifs = Math.max(0, notifsUsuario.length - seenNotifsCount)
 
   const handleToggleMuteSound = () => {
     setMuteSound((prev) => {
@@ -286,6 +309,8 @@ export default function UberCommunityPage({
           onOpenOnboarding={() => setShowOnboarding(true)}
           onVerHistorial={setHistorialUsuarioId}
           onCambiarUsuario={onCambiarUsuario}
+          onGuardarPreferenciasNotif={onGuardarPreferenciasNotif}
+          onMarcarNotifsLeidas={onMarcarNotifsLeidas}
           onLogout={onLogout}
           onReiniciarDemo={onReiniciarDemo}
           muteSound={muteSound}

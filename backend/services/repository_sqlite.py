@@ -12,7 +12,13 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from services.repository import BACKEND_DIR, DEFAULT_CENTRO, SEED_DB_PATH, ComunidadRepository
+from services.repository import (
+    BACKEND_DIR,
+    DEFAULT_CENTRO,
+    SEED_DB_PATH,
+    ComunidadRepository,
+    normalizar_preferencias_notificaciones,
+)
 
 DEFAULT_SQLITE_PATH = BACKEND_DIR / "data" / "nexovecinal.db"
 SCHEMA_SQL_PATH = BACKEND_DIR / "data" / "schema_aws.sql"
@@ -84,6 +90,14 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                 conn.execute(
                     "ALTER TABLE ofertas_alimentos ADD COLUMN moderacion_estado TEXT NOT NULL DEFAULT 'aprobada_local';"
                 )
+            cols_usr = {
+                row["name"] for row in conn.execute("PRAGMA table_info(usuarios);").fetchall()
+            }
+            if "preferencias_notificaciones_json" not in cols_usr:
+                conn.execute(
+                    "ALTER TABLE usuarios ADD COLUMN preferencias_notificaciones_json TEXT NOT NULL "
+                    "DEFAULT '{\"alimentos\":true,\"trabajos\":true,\"cuidado_mayor\":true,\"manos_barrio\":true,\"emergencias\":true,\"radio_aviso_metros\":1000}';"
+                )
             count = conn.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0]
             trab_count = conn.execute("SELECT COUNT(*) FROM ofertas_trabajo").fetchone()[0]
             cal_count = conn.execute("SELECT COUNT(*) FROM calificaciones").fetchone()[0]
@@ -147,6 +161,9 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                     "lng": float(r["lng"]),
                     "necesidades": _loads_list(r["necesidades_json"]),
                     "capacidades": _loads_list(r["capacidades_json"]),
+                    "preferencias_notificaciones": normalizar_preferencias_notificaciones(
+                        _loads_dict(r["preferencias_notificaciones_json"])
+                    ),
                     "rating": float(r["rating"]),
                     "total_calificaciones": int(r["total_calificaciones"]),
                     "ayudas_completadas": int(r["ayudas_completadas"]),
@@ -522,9 +539,9 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                     INSERT INTO usuarios (
                         id, barrio_id, nombre, email, pin_hash, es_demo, rol_demo,
                         descripcion, direccion_ref, lat, lng, necesidades_json,
-                        capacidades_json, rating, total_calificaciones,
-                        ayudas_completadas, avatar_color, creado_en
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        capacidades_json, preferencias_notificaciones_json, rating,
+                        total_calificaciones, ayudas_completadas, avatar_color, creado_en
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         u["id"],
@@ -540,6 +557,12 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                         float(u.get("lng", centro.get("lng", DEFAULT_CENTRO["lng"]))),
                         json.dumps(u.get("necesidades") or [], ensure_ascii=False),
                         json.dumps(u.get("capacidades") or [], ensure_ascii=False),
+                        json.dumps(
+                            normalizar_preferencias_notificaciones(
+                                u.get("preferencias_notificaciones")
+                            ),
+                            ensure_ascii=False,
+                        ),
                         float(u.get("rating", 5.0)),
                         int(u.get("total_calificaciones", 0)),
                         int(u.get("ayudas_completadas", 0)),

@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
     lng DOUBLE PRECISION NOT NULL,
     necesidades_json TEXT NOT NULL DEFAULT '[]',
     capacidades_json TEXT NOT NULL DEFAULT '[]',
+    preferencias_notificaciones_json TEXT NOT NULL DEFAULT '{"alimentos":true,"trabajos":true,"cuidado_mayor":true,"manos_barrio":true,"emergencias":true,"radio_aviso_metros":1000}',
     rating DOUBLE PRECISION NOT NULL DEFAULT 5.0,
     total_calificaciones INTEGER NOT NULL DEFAULT 0,
     ayudas_completadas INTEGER NOT NULL DEFAULT 0,

@@ -1,11 +1,69 @@
 import { useState } from 'react'
-import { Bell, History, LogOut, RotateCcw, UserCheck, Volume2, VolumeX } from 'lucide-react'
+import {
+  Bell,
+  CheckCheck,
+  History,
+  Lock,
+  LogOut,
+  RotateCcw,
+  ShieldAlert,
+  SlidersHorizontal,
+  UserCheck,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
 import { leerEnVozAlta } from '../../../utils/voz'
 import {
   BadgeRangoVecino,
   MiniMedallasFila,
   TarjetaPerfilDiscord,
 } from '../VitrinaMedallas'
+
+const CATEGORIAS_NOTIF = [
+  {
+    key: 'alimentos',
+    emoji: '🍲',
+    label: 'Comida compartida',
+    desc: 'Raciones gratis o a bajo costo cercanas',
+  },
+  {
+    key: 'trabajos',
+    emoji: '💼',
+    label: 'Trabajos vecinales',
+    desc: 'Oportunidades con pago estimado',
+  },
+  {
+    key: 'cuidado_mayor',
+    emoji: '❤️',
+    label: 'Cuidado Mayor',
+    desc: 'Acompañamiento, compras y farmacia',
+  },
+  {
+    key: 'manos_barrio',
+    emoji: '🛠️',
+    label: 'Manos del Barrio',
+    desc: 'Oficios, reparaciones y tutorías',
+  },
+]
+
+const RADIOS_AVISO = [300, 500, 1000, 2000]
+
+function badgeTipoNotif(tipo) {
+  const norm = (tipo || '').toLowerCase()
+  if (norm === 'emergencia' || norm === 'emergencias') {
+    return { label: '🚨 Emergencia', cls: 'bg-rose-100 text-rose-800 border-rose-200' }
+  }
+  if (norm === 'trabajo' || norm === 'trabajos') {
+    return { label: '💼 Trabajo', cls: 'bg-indigo-100 text-indigo-800 border-indigo-200' }
+  }
+  if (norm === 'cuidado_mayor') {
+    return { label: '❤️ Cuidado Mayor', cls: 'bg-pink-100 text-pink-800 border-pink-200' }
+  }
+  if (norm === 'manos_barrio') {
+    return { label: '🛠️ Oficios', cls: 'bg-amber-100 text-amber-900 border-amber-200' }
+  }
+  return { label: '🍲 Comida', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' }
+}
 
 export default function PerfilTab({
   usuarioActual,
@@ -15,6 +73,8 @@ export default function PerfilTab({
   onOpenOnboarding,
   onVerHistorial,
   onCambiarUsuario,
+  onGuardarPreferenciasNotif,
+  onMarcarNotifsLeidas,
   onLogout,
   onReiniciarDemo,
   muteSound,
@@ -24,6 +84,45 @@ export default function PerfilTab({
   const [notifPerm, setNotifPerm] = useState(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   )
+  const [savingPrefs, setSavingPrefs] = useState(false)
+
+  const prefs = {
+    alimentos: true,
+    trabajos: true,
+    cuidado_mayor: true,
+    manos_barrio: true,
+    radio_aviso_metros: 1000,
+    ...(usuarioActual?.preferencias_notificaciones || {}),
+    emergencias: true,
+  }
+
+  const handleTogglePref = async (key) => {
+    if (!onGuardarPreferenciasNotif || savingPrefs) return
+    setSavingPrefs(true)
+    try {
+      await onGuardarPreferenciasNotif({
+        ...prefs,
+        [key]: !prefs[key],
+        emergencias: true,
+      })
+    } finally {
+      setSavingPrefs(false)
+    }
+  }
+
+  const handleRadioAviso = async (radio) => {
+    if (!onGuardarPreferenciasNotif || savingPrefs || prefs.radio_aviso_metros === radio) return
+    setSavingPrefs(true)
+    try {
+      await onGuardarPreferenciasNotif({
+        ...prefs,
+        radio_aviso_metros: radio,
+        emergencias: true,
+      })
+    } finally {
+      setSavingPrefs(false)
+    }
+  }
 
   const handleActivarNotificaciones = async () => {
     if (typeof Notification === 'undefined') return
@@ -80,6 +179,114 @@ export default function PerfilTab({
             </button>
           </div>
         </TarjetaPerfilDiscord>
+      )}
+
+      {/* Ajustes de Notificaciones por tipo de oportunidad (Emergencias siempre obligatorias) */}
+      {usuarioActual && onGuardarPreferenciasNotif && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-slate-800">
+              <SlidersHorizontal className="h-4 w-4 text-emerald-600" />
+              Ajustar Notificaciones
+            </div>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+              {savingPrefs ? 'Guardando...' : 'Guardado automático'}
+            </span>
+          </div>
+
+          {/* Fila fija obligatoria: Emergencias (no desactivable) */}
+          <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50/90 px-3 py-2.5">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                <span className="text-xs font-extrabold text-rose-950">
+                  Emergencias vecinales
+                </span>
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-600 px-2 py-0.5 text-[9px] font-black uppercase text-white">
+                  <Lock className="h-2.5 w-2.5" />
+                  Siempre activas
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-rose-900/80">
+                Robos, incendios y extravíos no son opcionales y siempre se mostrarán.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled
+              aria-label="Emergencias siempre activas (obligatorio)"
+              aria-checked="true"
+              role="switch"
+              className="relative inline-flex h-6 w-11 shrink-0 cursor-not-allowed items-center rounded-full bg-rose-600 opacity-90"
+            >
+              <span className="inline-block h-4 w-4 translate-x-6 rounded-full bg-white shadow" />
+            </button>
+          </div>
+
+          {/* 4 tipos de oportunidad configurables */}
+          <div className="space-y-1.5">
+            {CATEGORIAS_NOTIF.map((cat) => {
+              const activa = prefs[cat.key] !== false
+              return (
+                <div
+                  key={cat.key}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-slate-900">
+                      <span className="mr-1" aria-hidden="true">
+                        {cat.emoji}
+                      </span>
+                      {cat.label}
+                    </p>
+                    <p className="text-[11px] text-slate-500">{cat.desc}</p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={activa}
+                    aria-label={`Notificar ${cat.label}`}
+                    disabled={savingPrefs}
+                    onClick={() => handleTogglePref(cat.key)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${
+                      activa ? 'bg-emerald-600' : 'bg-slate-300'
+                    } disabled:opacity-60`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                        activa ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Radio de aviso para oportunidades */}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+            <span className="text-[11px] font-bold text-slate-600">
+              Radio de oportunidades:
+            </span>
+            <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
+              {RADIOS_AVISO.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  disabled={savingPrefs}
+                  onClick={() => handleRadioAviso(r)}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-extrabold transition ${
+                    prefs.radio_aviso_metros === r
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:bg-white'
+                  }`}
+                >
+                  {r >= 1000 ? `${r / 1000} km` : `${r} m`}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Preferencias de avisos y sonido */}
@@ -155,35 +362,74 @@ export default function PerfilTab({
         </div>
       </div>
 
-      {/* Notificaciones inteligentes por proximidad */}
+      {/* Notificaciones inteligentes por proximidad y preferencias */}
       <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
-        <div className="mb-2 flex items-center gap-1.5 text-xs font-extrabold text-emerald-900">
-          <Bell className="h-4 w-4" />
-          Notificaciones Inteligentes Cercanas ({notifsUsuario.length})
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-900">
+            <Bell className="h-4 w-4" />
+            Avisos y Oportunidades ({notifsUsuario.length})
+          </div>
+          {onMarcarNotifsLeidas && notifsUsuario.some((n) => !n.leida) && (
+            <button
+              type="button"
+              onClick={onMarcarNotifsLeidas}
+              className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[10px] font-extrabold text-emerald-800 shadow-sm hover:bg-emerald-100"
+            >
+              <CheckCheck className="h-3 w-3" />
+              Marcar leídas
+            </button>
+          )}
         </div>
         {notifsUsuario.length === 0 ? (
           <p className="text-xs text-slate-600">
-            Publica una oferta de comida para generar notificaciones automáticas por proximidad
-            (Haversine + SageMaker + Bedrock).
+            Te avisaremos aquí apenas se publiquen oportunidades de los tipos activados arriba (y
+            siempre ante emergencias vecinales).
           </p>
         ) : (
           <div className="space-y-2">
-            {notifsUsuario.map((n) => (
-              <div key={n.id} className="rounded-xl bg-white p-3 text-xs shadow-sm">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="font-extrabold text-emerald-800">{n.titulo}</p>
-                  <button
-                    type="button"
-                    aria-label="Leer notificación en voz alta"
-                    onClick={() => leerEnVozAlta(`${n.titulo}. ${n.mensaje}`)}
-                    className="shrink-0 rounded-lg border border-slate-200 p-1.5 text-slate-700 hover:bg-slate-100"
-                  >
-                    <Volume2 className="h-3.5 w-3.5" />
-                  </button>
+            {notifsUsuario.map((n) => {
+              const badge = badgeTipoNotif(n.tipo)
+              const esEmg = (n.tipo || '').toLowerCase().includes('emergen')
+              return (
+                <div
+                  key={n.id}
+                  className={`rounded-xl border p-3 text-xs shadow-sm ${
+                    esEmg
+                      ? 'border-rose-200 bg-rose-50/90'
+                      : n.leida
+                        ? 'border-slate-100 bg-white/80'
+                        : 'border-emerald-200 bg-white'
+                  }`}
+                >
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${badge.cls}`}
+                    >
+                      {badge.label}
+                    </span>
+                    {!n.leida && (
+                      <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
+                        Nueva
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-start justify-between gap-2">
+                    <p className={`font-extrabold ${esEmg ? 'text-rose-900' : 'text-emerald-900'}`}>
+                      {n.titulo}
+                    </p>
+                    <button
+                      type="button"
+                      aria-label="Leer notificación en voz alta"
+                      onClick={() => leerEnVozAlta(`${n.titulo}. ${n.mensaje}`)}
+                      className="shrink-0 rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <p className="mt-1 text-slate-600">{n.mensaje}</p>
                 </div>
-                <p className="mt-1 text-slate-600">{n.mensaje}</p>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

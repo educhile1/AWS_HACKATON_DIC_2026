@@ -112,9 +112,19 @@ def _generar_sql_seed(estado: dict[str, Any]) -> str:
 
     for u in usuarios:
         default_email = f"{u['id']}@barrio.cl"
+        prefs = u.get("preferencias_notificaciones") or {
+            "alimentos": True,
+            "trabajos": True,
+            "cuidado_mayor": True,
+            "manos_barrio": True,
+            "emergencias": True,
+            "radio_aviso_metros": 1000,
+        }
+        prefs = {**prefs, "emergencias": True}
         lines.append(
             "INSERT INTO usuarios (id, barrio_id, nombre, email, pin_hash, es_demo, rol_demo, "
-            "descripcion, direccion_ref, lat, lng, necesidades_json, capacidades_json, rating, "
+            "descripcion, direccion_ref, lat, lng, necesidades_json, capacidades_json, "
+            "preferencias_notificaciones_json, rating, "
             "total_calificaciones, ayudas_completadas, avatar_color, creado_en) VALUES ("
             f"{_sql_val(u['id'])}, {_sql_val(barrio_id)}, {_sql_val(u.get('nombre', ''))}, "
             f"{_sql_val(u.get('email', default_email))}, {_sql_val(u.get('pin_hash', ''))}, "
@@ -123,6 +133,7 @@ def _generar_sql_seed(estado: dict[str, Any]) -> str:
             f"{_sql_val(float(u.get('lat', centro['lat'])))}, {_sql_val(float(u.get('lng', centro['lng'])))}, "
             f"{_sql_val(json.dumps(u.get('necesidades') or [], ensure_ascii=False))}, "
             f"{_sql_val(json.dumps(u.get('capacidades') or [], ensure_ascii=False))}, "
+            f"{_sql_val(json.dumps(prefs, ensure_ascii=False))}, "
             f"{_sql_val(float(u.get('rating', 5.0)))}, {_sql_val(int(u.get('total_calificaciones', 0)))}, "
             f"{_sql_val(int(u.get('ayudas_completadas', 0)))}, {_sql_val(u.get('avatar_color', '#0f172a'))}, "
             f"{_sql_val(u.get('creado_en'))}) ON CONFLICT (id) DO NOTHING;"

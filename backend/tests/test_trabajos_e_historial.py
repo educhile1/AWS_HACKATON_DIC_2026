@@ -206,3 +206,93 @@ def test_gamificacion_rangos_y_desbloqueo_medallas(client: TestClient) -> None:
     estrella = next(m for m in g_matias["medallas"] if m["id"] == "estrella_barrio")
     assert estrella["desbloqueada"] is True
 
+
+def test_preferencias_notificaciones_y_emergencias_obligatorias(client: TestClient) -> None:
+    """Ajustar notificaciones filtra oportunidades por tipo, pero emergencias SIEMPRE avisan."""
+    tok_rosa = client.post(
+        "/api/auth/login", json={"email": "rosa.morales@barrio.cl", "pin": "1234"}
+    ).json()["token"]
+    tok_carlos = client.post(
+        "/api/auth/login", json={"email": "carlos.cocina@barrio.cl", "pin": "1234"}
+    ).json()["token"]
+
+    # 1. Rosa desactiva comida/oficios/cuidado y trata de desactivar emergencias -> emergencias sigue True
+    r_cfg = client.put(
+        "/api/usuarios/usr-01/notificaciones-config",
+        json={
+            "alimentos": False,
+            "trabajos": True,
+            "cuidado_mayor": False,
+            "manos_barrio": False,
+            "emergencias": False,
+            "radio_aviso_metros": 1000,
+        },
+        headers={"Authorization": f"Bearer {tok_rosa}"},
+    )
+    assert r_cfg.status_code == 200
+    prefs = r_cfg.json()["preferencias_notificaciones"]
+    assert prefs["alimentos"] is False
+    assert prefs["trabajos"] is True
+    assert prefs["emergencias"] is True  # Obligatorio
+
+    # Otro usuario no puede cambiar las preferencias de Rosa (403)
+    r_forbid = client.put(
+        "/api/usuarios/usr-01/notificaciones-config",
+        json={"alimentos": True, "trabajos": True, "cuidado_mayor": True, "manos_barrio": True},
+        headers={"Authorization": f"Bearer {tok_carlos}"},
+    )
+    assert r_forbid.status_code == 403
+
+    # 2. Carlos publica comida -> Rosa tiene alimentos=False -> NO debe recibir notificación de comida
+    r_al = client.post(
+        "/api/alimentos",
+        data={"titulo": "Empanadas de prueba", "disponible_hasta": "21:30"},
+        headers={"Authorization": f"Bearer {tok_carlos}"},
+    )
+    assert r_al.status_code == 200
+    dest_al = {n["usuario_id"] for n in r_al.json()["notificaciones_generadas"]}
+    assert "usr-01" not in dest_al
+
+    # 3. Carlos publica un trabajo -> Rosa tiene trabajos=True -> SÍ recibe notificación
+    r_tr = client.post(
+        "/api/trabajos",
+        json={
+            "titulo": "Cortar pasto patio interior",
+            "categoria": "jardineria",
+            "pago_estimado": 12000,
+            "modalidad_pago": "monto_fijo",
+            "direccion_ref": "Av. Italia #1310",
+            "lat": -33.4474,
+            "lng": -70.6253,
+        },
+        headers={"Authorization": f"Bearer {tok_carlos}"},
+    )
+    assert r_tr.status_code == 200
+    dest_tr = {n["usuario_id"] for n in r_tr.json()["notificaciones_generadas"]}
+    assert "usr-01" in dest_tr
+
+    # 4. Carlos reporta emergencia -> SIEMPRE llega a Rosa aunque desactivara todo lo opcional
+    r_emg = client.post(
+        "/api/emergencias",
+        json={
+            "tipo": "incendio",
+            "descripcion": "Humo visible en pasaje cercano, precaución general",
+            "direccion_ref": "Av. Italia #1310",
+            "lat": -33.4474,
+            "lng": -70.6253,
+        },
+        headers={"Authorization": f"Bearer {tok_carlos}"},
+    )
+    assert r_emg.status_code == 200
+    notifs_emg = r_emg.json()["notificaciones_generadas"]
+    assert any(n["usuario_id"] == "usr-01" and n["tipo"] == "emergencia" for n in notifs_emg)
+
+    # 5. Marcar notificaciones de Rosa como leídas
+    r_read = client.post(
+        "/api/usuarios/usr-01/notificaciones/marcar-leidas",
+        headers={"Authorization": f"Bearer {tok_rosa}"},
+    )
+    assert r_read.status_code == 200
+    assert r_read.json()["marcadas"] >= 2
+
+

@@ -5,6 +5,7 @@ import LoginPage from './pages/LoginPage'
 import UberCommunityPage from './pages/UberCommunityPage'
 import {
   API_BASE,
+  actualizarPreferenciasNotificaciones,
   confirmarControlEmergencia,
   crearCalificacion,
   crearEmergencia,
@@ -18,6 +19,7 @@ import {
   guardarUsuario,
   loginUsuario,
   marcarEstoyASalvo,
+  marcarNotificacionesLeidas,
   postularTrabajo,
   proponerMatch,
   publicarAlimento,
@@ -279,21 +281,49 @@ export default function App() {
             refrescarEstado()
           }, 150)
 
-          if (msg.event === 'emergencia_creada') {
+          const prefs = usuarioRef.current?.preferencias_notificaciones || {
+            alimentos: true,
+            trabajos: true,
+            cuidado_mayor: true,
+            manos_barrio: true,
+            emergencias: true,
+          }
+          const catNotif = msg.categoria_notif
+          const esEmergencia = msg.event === 'emergencia_creada' || catNotif === 'emergencias'
+          const esOportunidad = ['alimentos', 'trabajos', 'cuidado_mayor', 'manos_barrio'].includes(
+            catNotif
+          )
+
+          if (esEmergencia) {
+            // Emergencias jamás son opcionales: siempre avisan en pantalla y navegador
             emitirPitidoAlerta()
             if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
               new Notification('BarrioVivo AI — Alerta Urgente', { body: msg.resumen })
             }
-          } else if (
-            msg.event === 'match_actualizado' &&
-            typeof Notification !== 'undefined' &&
-            Notification.permission === 'granted'
-          ) {
-            new Notification('BarrioVivo AI — Actualización de Match', { body: msg.resumen })
-          }
-
-          if (msg.resumen) {
-            setStatusNotice(`⚡ ${msg.resumen}`)
+            if (msg.resumen) {
+              setStatusNotice(`🚨 ${msg.resumen}`)
+            }
+          } else if (esOportunidad) {
+            // Solo avisar si el usuario activó ese tipo de oportunidad en sus preferencias
+            if (prefs[catNotif] !== false) {
+              if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                new Notification('BarrioVivo AI — Nueva oportunidad', { body: msg.resumen })
+              }
+              if (msg.resumen) {
+                setStatusNotice(`🔔 Oportunidad para ti: ${msg.resumen}`)
+              }
+            }
+          } else {
+            if (
+              msg.event === 'match_actualizado' &&
+              typeof Notification !== 'undefined' &&
+              Notification.permission === 'granted'
+            ) {
+              new Notification('BarrioVivo AI — Actualización de Match', { body: msg.resumen })
+            }
+            if (msg.resumen) {
+              setStatusNotice(`⚡ ${msg.resumen}`)
+            }
           }
         } catch {
           // ignora mensajes malformados
@@ -342,6 +372,32 @@ export default function App() {
       await cargarComunidadYAlimentos()
     } catch {
       setBackendOnline(false)
+    }
+  }
+
+  const handleGuardarPreferenciasNotif = async (nuevasPrefs) => {
+    if (!usuarioActual?.id) return
+    setError(null)
+    try {
+      const res = await actualizarPreferenciasNotificaciones(usuarioActual.id, {
+        ...nuevasPrefs,
+        emergencias: true,
+      })
+      if (res.usuario) setUsuarioActual(res.usuario)
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
+      setStatusNotice('🔔 Ajustes de notificaciones guardados (emergencias siempre activas).')
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const handleMarcarNotifsLeidas = async () => {
+    if (!usuarioActual?.id) return
+    try {
+      const res = await marcarNotificacionesLeidas(usuarioActual.id)
+      if (res.estado_comunidad) setComunidad(res.estado_comunidad)
+    } catch {
+      // silencioso
     }
   }
 
@@ -741,6 +797,8 @@ export default function App() {
                 usuarioActual={usuarioActual}
                 onCambiarUsuario={handleCambiarUsuario}
                 onGuardarPerfil={handleGuardarPerfil}
+                onGuardarPreferenciasNotif={handleGuardarPreferenciasNotif}
+                onMarcarNotifsLeidas={handleMarcarNotifsLeidas}
                 onLogout={handleLogout}
                 puntoBusqueda={puntoBusqueda}
                 onSelectPunto={handleSelectPunto}

@@ -93,6 +93,19 @@ export function guardarUsuario(payload) {
   })
 }
 
+export function actualizarPreferenciasNotificaciones(usuarioId, payload) {
+  return request(`/api/usuarios/${usuarioId}/notificaciones-config`, {
+    method: 'PUT',
+    body: JSON.stringify({ ...payload, emergencias: true }),
+  })
+}
+
+export function marcarNotificacionesLeidas(usuarioId) {
+  return request(`/api/usuarios/${usuarioId}/notificaciones/marcar-leidas`, {
+    method: 'POST',
+  })
+}
+
 export function getAlimentos({ lat = null, lng = null, radio_metros = null } = {}) {
   const params = new URLSearchParams()
   if (lat != null) params.set('lat', String(lat))

@@ -28,6 +28,7 @@ class ConnectionManager:
         event: str,
         resumen: str,
         entidad_id: str | None = None,
+        categoria_notif: str | None = None,
     ) -> None:
         """Difunde un aviso ligero (sin estado completo ni datos privados) a los clientes."""
         if not self._connections:
@@ -37,6 +38,7 @@ class ConnectionManager:
             "event": event,
             "resumen": resumen,
             "entidad_id": entidad_id,
+            "categoria_notif": categoria_notif,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
 

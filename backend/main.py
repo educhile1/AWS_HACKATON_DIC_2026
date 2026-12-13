@@ -63,7 +63,11 @@ from services.bedrock_adapter import (  # noqa: E402
     generar_protocolo_emergencia,
     interpretar_pedido_libre,
 )
-from services.repository import _enmascarar_email, calcular_distancia_metros  # noqa: E402
+from services.repository import (  # noqa: E402
+    _enmascarar_email,
+    calcular_distancia_metros,
+    normalizar_preferencias_notificaciones,
+)
 from services.sagemaker_adapter import predecir_necesidades_barrio  # noqa: E402
 from services.ws_manager import ConnectionManager  # noqa: E402
 
@@ -120,11 +124,24 @@ ws_manager = ConnectionManager()
 
 
 def _sanitizar_usuario(usuario: dict[str, Any]) -> dict[str, Any]:
-    """Remueve `pin_hash` y enmascara el correo antes de responder al cliente."""
+    """Remueve `pin_hash`, enmascara el correo y asegura preferencias normalizadas."""
     copia = dict(usuario)
     copia["email_enmascarado"] = _enmascarar_email(copia.pop("email", ""))
     copia.pop("pin_hash", None)
+    copia["preferencias_notificaciones"] = normalizar_preferencias_notificaciones(
+        copia.get("preferencias_notificaciones")
+    )
     return copia
+
+
+def _clave_notif_pilar(pilar: str | None) -> str:
+    """Mapea un pilar comunitario a su clave de preferencia de notificación."""
+    norm = (pilar or "").strip().lower()
+    if "mayor" in norm or "cuidado" in norm:
+        return "cuidado_mayor"
+    if "mesa" in norm or "aliment" in norm or "comida" in norm:
+        return "alimentos"
+    return "manos_barrio"
 
 
 def _validar_imagen_subida(content: bytes, content_type: str | None) -> str:
@@ -315,6 +332,17 @@ class NuevoRequerimientoRequest(BaseModel):
     lng: float = Field(..., ge=-180.0, le=180.0)
     urgencia: Literal["alta", "media", "baja"] = "media"
     radio_metros: int = Field(default=500, ge=100, le=5000)
+
+
+class PreferenciasNotificacionesRequest(BaseModel):
+    """Preferencias de notificación por tipo de oportunidad (`emergencias` es siempre obligatorio)."""
+
+    alimentos: bool = True
+    trabajos: bool = True
+    cuidado_mayor: bool = True
+    manos_barrio: bool = True
+    emergencias: bool = True
+    radio_aviso_metros: int = Field(default=1000, ge=100, le=5000)
 
 
 class UsuarioPerfilRequest(BaseModel):
@@ -720,6 +748,53 @@ def obtener_historial_usuario(usuario_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@app.put("/api/usuarios/{usuario_id}/notificaciones-config")
+def actualizar_config_notificaciones(
+    usuario_id: str,
+    payload: PreferenciasNotificacionesRequest,
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
+    """Actualiza preferencias de aviso de un vecino; `emergencias` siempre permanece activo."""
+    if usuario_auth is not None and usuario_auth.get("id") != usuario_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Solo puedes modificar tus propias preferencias de notificación.",
+        )
+    datos = payload.model_dump()
+    datos["emergencias"] = True
+    try:
+        actualizado = repo.actualizar_preferencias_notificaciones(usuario_id, datos)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return {
+        "status": "ok",
+        "mensaje": "Preferencias de notificación actualizadas (emergencias siempre activas).",
+        "usuario": _sanitizar_usuario(actualizado),
+        "preferencias_notificaciones": actualizado["preferencias_notificaciones"],
+        "estado_comunidad": _estado_publico_resuelto(),
+    }
+
+
+@app.post("/api/usuarios/{usuario_id}/notificaciones/marcar-leidas")
+def marcar_notificaciones_leidas(
+    usuario_id: str,
+    usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
+    """Marca como leídas todas las notificaciones del vecino."""
+    if usuario_auth is not None and usuario_auth.get("id") != usuario_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Solo puedes marcar tus propias notificaciones.",
+        )
+    total = repo.marcar_notificaciones_leidas(usuario_id)
+    return {
+        "status": "ok",
+        "marcadas": total,
+        "estado_comunidad": _estado_publico_resuelto(),
+    }
+
+
 # --- Micro-Trabajos Vecinales con Pago Estimado ---
 
 
@@ -758,15 +833,30 @@ async def publicar_trabajo(
             "publicado_por_nombre": pub_nombre,
         }
     )
+    pago_fmt = f"${int(oferta['pago_estimado']):,}".replace(",", ".")
+    notifs_trab = repo.notificar_vecinos_por_preferencia(
+        tipo_oportunidad="trabajos",
+        titulo=f"💼 Nueva oportunidad laboral: {oferta['titulo']} ({pago_fmt})",
+        mensaje=(
+            f"{oferta['publicado_por_nombre']} publicó un trabajo en {oferta['direccion_ref']}. "
+            f"Revisa el historial y postula desde Trabajos."
+        ),
+        lat=lat_res,
+        lng=lng_res,
+        autor_id=pub_id,
+        prioridad="media",
+    )
     await ws_manager.broadcast(
         "trabajo_publicado",
-        f"Nueva oportunidad de trabajo: {oferta['titulo']} ({oferta['publicado_por_nombre']})",
+        f"Nueva oportunidad de trabajo: {oferta['titulo']} ({pago_fmt})",
         oferta["id"],
+        categoria_notif="trabajos",
     )
     return {
         "status": "ok",
         "mensaje": "Oportunidad de trabajo publicada en el barrio.",
         "trabajo": oferta,
+        "notificaciones_generadas": notifs_trab,
         "estado_comunidad": _estado_publico_resuelto(),
     }
 
@@ -894,15 +984,19 @@ async def publicar_alimento(
     for u in usuarios:
         if ofertante_id_res and u.get("id") == ofertante_id_res:
             continue
+        prefs = normalizar_preferencias_notificaciones(u.get("preferencias_notificaciones"))
+        if not prefs.get("alimentos", True):
+            continue
+        u_lat = float(u.get("lat", lat_res))
+        u_lng = float(u.get("lng", lng_res))
+        dist = calcular_distancia_metros(lat_res, lng_res, u_lat, u_lng)
+        limite_radio = min(radio_notificacion, int(prefs.get("radio_aviso_metros", 1000)))
         necesidades_norm = [n.lower() for n in u.get("necesidades", [])]
-        if any("aliment" in n for n in necesidades_norm):
-            u_lat = float(u.get("lat", lat_res))
-            u_lng = float(u.get("lng", lng_res))
-            dist = calcular_distancia_metros(lat_res, lng_res, u_lat, u_lng)
-            if dist <= radio_notificacion:
-                copia = dict(u)
-                copia["distancia_metros"] = dist
-                vecinos_alimentacion.append(copia)
+        interesa = any("aliment" in n for n in necesidades_norm) or prefs.get("alimentos", True)
+        if interesa and dist <= limite_radio:
+            copia = dict(u)
+            copia["distancia_metros"] = dist
+            vecinos_alimentacion.append(copia)
     vecinos_alimentacion.sort(key=lambda item: item["distancia_metros"])
 
     sagemaker_raw = predecir_necesidades_barrio(
@@ -923,6 +1017,7 @@ async def publicar_alimento(
         "alimento_publicado",
         f"Nueva oferta de comida: {oferta['titulo']} ({oferta['ofertante_nombre']})",
         oferta["id"],
+        categoria_notif="alimentos",
     )
 
     return {
@@ -1081,16 +1176,36 @@ async def procesar_pedido_libre(payload: PedidoLibreRequest) -> dict[str, Any]:
             )
 
     if emergencia_registrada:
+        repo.notificar_vecinos_por_preferencia(
+            tipo_oportunidad="emergencias",
+            titulo=f"🚨 Alerta obligatoria ({emergencia_registrada['etiqueta']}): {emergencia_registrada['titulo']}",
+            mensaje=f"{emergencia_registrada['direccion_ref']}. {emergencia_registrada['descripcion']}",
+            lat=lat,
+            lng=lng,
+            emergencia_id=emergencia_registrada["id"],
+            prioridad="alta",
+        )
         await ws_manager.broadcast(
             "emergencia_creada",
             f"ALERTA ({emergencia_registrada['etiqueta']}): {emergencia_registrada['titulo']}",
             emergencia_registrada["id"],
+            categoria_notif="emergencias",
         )
     elif solicitud_registrada:
+        clave_pilar = _clave_notif_pilar(solicitud_registrada.get("pilar"))
+        repo.notificar_vecinos_por_preferencia(
+            tipo_oportunidad=clave_pilar,
+            titulo=f"🤝 Oportunidad de apoyo ({solicitud_registrada['pilar']})",
+            mensaje=f"{solicitud_registrada['solicitante']} en {solicitud_registrada['direccion_ref']}: {solicitud_registrada['descripcion']}",
+            lat=lat,
+            lng=lng,
+            prioridad="alta" if solicitud_registrada.get("urgencia") == "alta" else "media",
+        )
         await ws_manager.broadcast(
             "requerimiento_creado",
             f"Nuevo requerimiento ({solicitud_registrada['pilar']}) en {solicitud_registrada['direccion_ref']}",
             solicitud_registrada["id"],
+            categoria_notif=clave_pilar,
         )
 
     return {
@@ -1143,15 +1258,28 @@ async def crear_requerimiento_geolocalizado(
         if accion.get("pilar") == payload.pilar:
             accion["solicitud_id"] = requerimiento["id"]
 
+    clave_req = _clave_notif_pilar(requerimiento.get("pilar"))
+    notifs_req = repo.notificar_vecinos_por_preferencia(
+        tipo_oportunidad=clave_req,
+        titulo=f"🤝 Nueva oportunidad ({requerimiento['pilar']})",
+        mensaje=f"{requerimiento['solicitante']} en {requerimiento['direccion_ref']}: {requerimiento['descripcion']}",
+        lat=payload.lat,
+        lng=payload.lng,
+        autor_id=usuario_auth["id"] if usuario_auth else None,
+        prioridad="alta" if payload.urgencia == "alta" else "media",
+    )
+
     await ws_manager.broadcast(
         "requerimiento_creado",
         f"Nueva solicitud de {requerimiento['pilar']} en {requerimiento['direccion_ref']}",
         requerimiento["id"],
+        categoria_notif=clave_req,
     )
 
     return {
         "status": "ok",
         "requerimiento": requerimiento,
+        "notificaciones_generadas": notifs_req,
         "filtro_geo": estado_filtrado["filtro_geo"],
         "sagemaker_raw": resultado["sagemaker_raw"],
         "bedrock_plan": resultado["bedrock_plan"],
@@ -1416,10 +1544,21 @@ async def crear_emergencia_general(
             "adultos_mayores_en_zona": protocolo["adultos_mayores_priorizados"],
         }
     )
+    notifs_emg = repo.notificar_vecinos_por_preferencia(
+        tipo_oportunidad="emergencias",
+        titulo=f"🚨 Alerta obligatoria ({meta['etiqueta']}): {emergencia['titulo']}",
+        mensaje=f"{emergencia['direccion_ref']}. {emergencia['descripcion']}",
+        lat=lat,
+        lng=lng,
+        autor_id=usuario_auth["id"] if usuario_auth else None,
+        emergencia_id=emergencia["id"],
+        prioridad="alta",
+    )
     await ws_manager.broadcast(
         "emergencia_creada",
         f"ALERTA ({meta['etiqueta']}): {emergencia['titulo']}",
         emergencia["id"],
+        categoria_notif="emergencias",
     )
 
     return {
@@ -1429,6 +1568,7 @@ async def crear_emergencia_general(
         "emergencia": emergencia,
         "protocolo": protocolo,
         "adultos_mayores_en_zona": protocolo["adultos_mayores_priorizados"],
+        "notificaciones_generadas": notifs_emg,
         "mensaje_difusion": (
             f"[ALERTA GENERAL - {meta['etiqueta'].upper()}] {emergencia['titulo']}. "
             f"Ubicación: {emergencia['direccion_ref']}. {emergencia['descripcion']}"

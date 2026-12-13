@@ -79,6 +79,12 @@ def poblar_sqlite_dummy(
             conn.execute(
                 "ALTER TABLE emergencias ADD COLUMN vecinos_a_salvo_json TEXT NOT NULL DEFAULT '[]';"
             )
+        cols_usr = {r["name"] for r in conn.execute("PRAGMA table_info(usuarios);").fetchall()}
+        if "preferencias_notificaciones_json" not in cols_usr:
+            conn.execute(
+                "ALTER TABLE usuarios ADD COLUMN preferencias_notificaciones_json TEXT NOT NULL "
+                "DEFAULT '{\"alimentos\":true,\"trabajos\":true,\"cuidado_mayor\":true,\"manos_barrio\":true,\"emergencias\":true,\"radio_aviso_metros\":1000}';"
+            )
 
         conn.executescript(seed_sql)
 

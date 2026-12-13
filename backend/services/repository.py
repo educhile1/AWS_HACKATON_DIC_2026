@@ -29,6 +29,33 @@ SEED_DB_PATH = BACKEND_DIR / "data" / "comunidad_db.seed.json"
 # Campos que nunca salen en la vista pública (privacidad de vecinos y adultos mayores)
 CAMPOS_PRIVADOS_ADULTOS = ("condicion_salud", "preferencia_contacto")
 
+DEFAULT_PREFERENCIAS_NOTIFICACIONES: dict[str, Any] = {
+    "alimentos": True,
+    "trabajos": True,
+    "cuidado_mayor": True,
+    "manos_barrio": True,
+    "emergencias": True,
+    "radio_aviso_metros": 1000,
+}
+
+
+def normalizar_preferencias_notificaciones(raw: dict[str, Any] | None) -> dict[str, Any]:
+    """Normaliza preferencias de notificación; `emergencias` es obligatorio y siempre True."""
+    datos = raw if isinstance(raw, dict) else {}
+    try:
+        radio = int(datos.get("radio_aviso_metros", 1000))
+    except (TypeError, ValueError):
+        radio = 1000
+    radio = max(100, min(5000, radio))
+    return {
+        "alimentos": bool(datos.get("alimentos", True)),
+        "trabajos": bool(datos.get("trabajos", True)),
+        "cuidado_mayor": bool(datos.get("cuidado_mayor", True)),
+        "manos_barrio": bool(datos.get("manos_barrio", True)),
+        "emergencias": True,  # Obligatorio: nunca se puede desactivar
+        "radio_aviso_metros": radio,
+    }
+
 
 def _enmascarar_email(email: str | None) -> str:
     """Oculta la parte local de un correo: `rosa@barrio.cl` -> `r***@barrio.cl`."""
@@ -131,6 +158,9 @@ class ComunidadRepository:
         for usr in estado.get("usuarios", []):
             usr["email_enmascarado"] = _enmascarar_email(usr.pop("email", ""))
             usr.pop("pin_hash", None)
+            usr["preferencias_notificaciones"] = normalizar_preferencias_notificaciones(
+                usr.get("preferencias_notificaciones")
+            )
         for match in estado.get("matches", []):
             match.pop("voluntario_telefono", None)
         return estado
@@ -336,15 +366,25 @@ class ComunidadRepository:
     # --- Usuarios y Roles Duales ---
 
     def listar_usuarios(self) -> list[dict[str, Any]]:
-        """Retorna todos los usuarios registrados con perfil dual."""
+        """Retorna todos los usuarios registrados con perfil dual y preferencias normalizadas."""
         with self._lock:
-            return self._read_db().get("usuarios", [])
+            usuarios = self._read_db().get("usuarios", [])
+        for u in usuarios:
+            u["preferencias_notificaciones"] = normalizar_preferencias_notificaciones(
+                u.get("preferencias_notificaciones")
+            )
+        return usuarios
 
     def obtener_usuario(self, usuario_id: str) -> dict[str, Any] | None:
         """Obtiene un usuario por ID."""
         with self._lock:
             usuarios = self._read_db().get("usuarios", [])
-        return next((u for u in usuarios if u.get("id") == usuario_id), None)
+        usr = next((u for u in usuarios if u.get("id") == usuario_id), None)
+        if usr is not None:
+            usr["preferencias_notificaciones"] = normalizar_preferencias_notificaciones(
+                usr.get("preferencias_notificaciones")
+            )
+        return usr
 
     def guardar_usuario(self, datos: dict[str, Any]) -> dict[str, Any]:
         """Crea o actualiza un perfil de usuario vecinal con necesidades y capacidades."""
@@ -376,6 +416,11 @@ class ComunidadRepository:
                 existente["lng"] = lng
                 existente["necesidades"] = list(datos.get("necesidades") or [])
                 existente["capacidades"] = list(datos.get("capacidades") or [])
+                existente["preferencias_notificaciones"] = normalizar_preferencias_notificaciones(
+                    datos.get("preferencias_notificaciones")
+                    if "preferencias_notificaciones" in datos
+                    else existente.get("preferencias_notificaciones")
+                )
                 if datos.get("pin"):
                     existente["pin_hash"] = hash_pin(str(datos["pin"]))
                 usuario_res = existente
@@ -390,6 +435,9 @@ class ComunidadRepository:
                     "lng": lng,
                     "necesidades": list(datos.get("necesidades") or []),
                     "capacidades": list(datos.get("capacidades") or []),
+                    "preferencias_notificaciones": normalizar_preferencias_notificaciones(
+                        datos.get("preferencias_notificaciones")
+                    ),
                     "rating": 5.0,
                     "total_calificaciones": 0,
                     "ayudas_completadas": 0,
@@ -400,6 +448,22 @@ class ComunidadRepository:
 
             self._write_db(data)
             return usuario_res
+
+    def actualizar_preferencias_notificaciones(
+        self, usuario_id: str, preferencias: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Actualiza preferencias de aviso de un vecino; `emergencias` siempre permanece True."""
+        with self._lock:
+            data = self._read_db()
+            usuarios = data.get("usuarios", [])
+            usr = next((u for u in usuarios if u.get("id") == usuario_id), None)
+            if usr is None:
+                raise KeyError(f"Usuario '{usuario_id}' no encontrado.")
+            actual = normalizar_preferencias_notificaciones(usr.get("preferencias_notificaciones"))
+            combinado = {**actual, **(preferencias or {})}
+            usr["preferencias_notificaciones"] = normalizar_preferencias_notificaciones(combinado)
+            self._write_db(data)
+            return usr
 
     # --- Ofertas de Alimentos (estilo Uber Eats) ---
 
@@ -840,6 +904,80 @@ class ComunidadRepository:
         if usuario_id:
             return [n for n in notifs if n.get("usuario_id") == usuario_id]
         return notifs
+
+    def marcar_notificaciones_leidas(self, usuario_id: str) -> int:
+        """Marca como leídas todas las notificaciones de un vecino."""
+        with self._lock:
+            data = self._read_db()
+            actualizadas = 0
+            for n in data.get("notificaciones", []):
+                if n.get("usuario_id") == usuario_id and not n.get("leida"):
+                    n["leida"] = True
+                    actualizadas += 1
+            if actualizadas:
+                self._write_db(data)
+        return actualizadas
+
+    def notificar_vecinos_por_preferencia(
+        self,
+        *,
+        tipo_oportunidad: str,
+        titulo: str,
+        mensaje: str,
+        lat: float,
+        lng: float,
+        autor_id: str | None = None,
+        alimento_id: str | None = None,
+        emergencia_id: str | None = None,
+        prioridad: str = "media",
+        excluir_ids: set[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Genera notificaciones según preferencias del vecino; emergencias son obligatorias para todos."""
+        excluidos = set(excluir_ids or set())
+        if autor_id:
+            excluidos.add(autor_id)
+
+        es_emergencia = tipo_oportunidad == "emergencias"
+        ahora = datetime.now().isoformat(timespec="seconds")
+        generadas: list[dict[str, Any]] = []
+
+        for u in self.listar_usuarios():
+            uid = u.get("id")
+            if not uid or uid in excluidos:
+                continue
+
+            u_lat = float(u.get("lat", lat))
+            u_lng = float(u.get("lng", lng))
+            dist = calcular_distancia_metros(lat, lng, u_lat, u_lng)
+
+            if not es_emergencia:
+                prefs = normalizar_preferencias_notificaciones(u.get("preferencias_notificaciones"))
+                if not prefs.get(tipo_oportunidad, True):
+                    continue
+                if dist > int(prefs.get("radio_aviso_metros", 1000)):
+                    continue
+
+            generadas.append(
+                {
+                    "id": f"notif-{uuid.uuid4().hex[:6]}",
+                    "usuario_id": uid,
+                    "usuario_nombre": u.get("nombre", "Vecino/a"),
+                    "alimento_id": alimento_id,
+                    "emergencia_id": emergencia_id,
+                    "tipo": "emergencia" if es_emergencia else tipo_oportunidad,
+                    "prioridad": "alta" if es_emergencia else prioridad,
+                    "titulo": titulo,
+                    "mensaje": mensaje,
+                    "distancia_metros": dist,
+                    "minutos_caminando": max(1, int(round(dist / 80.0))),
+                    "leida": False,
+                    "creada_en": ahora,
+                }
+            )
+
+        if generadas:
+            self.registrar_notificaciones(generadas)
+        return generadas
 
     # --- Voluntarios, Adultos Mayores y Comercios ---
 
