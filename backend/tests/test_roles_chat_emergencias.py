@@ -234,3 +234,44 @@ def test_porciones_disponibles_hora_limite_y_estoy_a_salvo(client: TestClient) -
     assert r_salvo2.status_code == 200
     assert r_salvo2.json()["total_vecinos_a_salvo"] == 2
 
+
+def test_emergencia_nueva_aparece_primero_sin_cache_y_con_distancia(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Una nueva alerta de incendio debe quedar primero en /api/emergencias y /api/estado-comunidad (SQLite)."""
+    repo_sql = ComunidadSQLiteRepository(db_path=tmp_path / "emg_orden.db")
+    monkeypatch.setattr(main, "repo", repo_sql)
+    c = TestClient(main.app)
+
+    tok_carlos = _login_token(c, "carlos.cocina@barrio.cl")
+    lat_foco, lng_foco = -33.4465, -70.6258
+    r_new = c.post(
+        "/api/emergencias",
+        json={
+            "tipo": "incendio",
+            "descripcion": "Humo denso en bodega vecinal",
+            "direccion_ref": "Pasaje Los Aromos #42",
+            "lat": lat_foco,
+            "lng": lng_foco,
+        },
+        headers={"Authorization": f"Bearer {tok_carlos}"},
+    )
+    assert r_new.status_code == 200
+    emg_id = r_new.json()["emergencia"]["id"]
+
+    # Otro dispositivo en la misma ubicación consulta /api/emergencias
+    r_list = c.get(f"/api/emergencias?lat={lat_foco}&lng={lng_foco}")
+    assert r_list.status_code == 200
+    assert "no-store" in r_list.headers.get("cache-control", "")
+    activas = r_list.json()["emergencias_activas"]
+    assert len(activas) >= 2
+    assert activas[0]["id"] == emg_id
+    assert activas[0]["tipo"] == "incendio"
+    assert activas[0]["distancia_metros"] == 0
+
+    # También en /api/estado-comunidad la nueva alerta aparece en índice 0
+    r_estado = c.get("/api/estado-comunidad")
+    assert r_estado.status_code == 200
+    assert r_estado.json()["emergencias_activas"][0]["id"] == emg_id
+
+

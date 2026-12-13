@@ -12,7 +12,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react'
-import { leerEnVozAlta } from '../../../utils/voz'
+import { desbloquearAudioMovil, emitirAlarmaEmergencia, leerEnVozAlta } from '../../../utils/voz'
 import {
   BadgeRangoVecino,
   MiniMedallasFila,
@@ -85,6 +85,7 @@ export default function PerfilTab({
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   )
   const [savingPrefs, setSavingPrefs] = useState(false)
+  const [sirenaProbada, setSirenaProbada] = useState(false)
 
   const prefs = {
     alimentos: true,
@@ -290,28 +291,49 @@ export default function PerfilTab({
       )}
 
       {/* Preferencias de avisos y sonido */}
-      <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2">
-        <button
-          type="button"
-          onClick={handleActivarNotificaciones}
-          disabled={notifPerm === 'granted' || notifPerm === 'unsupported'}
-          className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-extrabold text-sky-900 hover:bg-sky-100 disabled:opacity-70"
-        >
-          <Bell className="h-4 w-4" />
-          {notifPerm === 'granted'
-            ? 'Avisos del navegador ON'
-            : notifPerm === 'unsupported'
-              ? 'Avisos no soportados'
-              : 'Activar avisos navegador'}
-        </button>
+      <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3.5">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={handleActivarNotificaciones}
+            disabled={notifPerm === 'granted' || notifPerm === 'unsupported'}
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-extrabold text-sky-900 hover:bg-sky-100 disabled:opacity-70"
+          >
+            <Bell className="h-4 w-4" />
+            {notifPerm === 'granted'
+              ? 'Avisos del navegador ON'
+              : notifPerm === 'unsupported'
+                ? 'Avisos no soportados'
+                : 'Activar avisos navegador'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              desbloquearAudioMovil()
+              onToggleMuteSound()
+            }}
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-100"
+          >
+            {muteSound ? <VolumeX className="h-4 w-4 text-rose-600" /> : <Volume2 className="h-4 w-4 text-emerald-600" />}
+            {muteSound ? 'Sonido alertas: Silenciado' : 'Sonido alertas: Activo'}
+          </button>
+        </div>
 
         <button
           type="button"
-          onClick={onToggleMuteSound}
-          className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-100"
+          onClick={() => {
+            desbloquearAudioMovil()
+            emitirAlarmaEmergencia({ forzar: true, pulsos: 2 })
+            setSirenaProbada(true)
+            setTimeout(() => setSirenaProbada(false), 2600)
+          }}
+          className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-extrabold text-rose-800 transition hover:bg-rose-100"
         >
-          {muteSound ? <VolumeX className="h-4 w-4 text-rose-600" /> : <Volume2 className="h-4 w-4 text-emerald-600" />}
-          {muteSound ? 'Sonido alertas: Silenciado' : 'Sonido alertas: Activo'}
+          <Volume2 className="h-4 w-4 shrink-0 text-rose-600" />
+          {sirenaProbada
+            ? '🔊 Sirena y vibración probadas (audio del teléfono listo ✓)'
+            : '🔊 Probar sirena de emergencia y activar audio del teléfono'}
         </button>
       </div>
 

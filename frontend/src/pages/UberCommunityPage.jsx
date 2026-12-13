@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Cpu,
   Eye,
@@ -10,6 +11,7 @@ import {
   Volume2,
 } from 'lucide-react'
 import { BrandMark } from '../components/BrandLogo'
+import AlertaEntranteModal from '../components/uber/AlertaEntranteModal'
 import BottomSheetMovil from '../components/uber/BottomSheetMovil'
 import MapaPantallaCompleta from '../components/uber/MapaPantallaCompleta'
 import ModalAlertaUrgente from '../components/uber/ModalAlertaUrgente'
@@ -64,6 +66,9 @@ export default function UberCommunityPage({
   onEstoyASalvo,
   onResolverEmergencia,
   onReiniciarDemo,
+  alertaEntrante,
+  onCerrarAlertaEntrante,
+  onSonidoAlertaActivado,
   easyRead,
   onToggleEasyRead,
   wsConnected,
@@ -84,6 +89,7 @@ export default function UberCommunityPage({
   const [alertaMinimizada, setAlertaMinimizada] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < 768
   )
+  const [emergenciaIdx, setEmergenciaIdx] = useState(0)
   const [historialUsuarioId, setHistorialUsuarioId] = useState(null)
   const [headerHeight, setHeaderHeight] = useState(96)
   const headerRef = useRef(null)
@@ -124,6 +130,21 @@ export default function UberCommunityPage({
     () => emergencias.filter((e) => e.estado === 'activa'),
     [emergencias]
   )
+
+  // Cuando llega una nueva emergencia en otro dispositivo, mostrarla primero y expandir el banner
+  useEffect(() => {
+    if (alertaEntrante?.emergencia?.id) {
+      setEmergenciaIdx(0)
+      setAlertaMinimizada(false)
+    }
+  }, [alertaEntrante?.emergencia?.id, alertaEntrante?.recibidaEn])
+
+  // Si se resuelve alguna emergencia y el índice quedó fuera de rango, volver a 0
+  useEffect(() => {
+    if (emergenciaIdx >= emergenciasActivas.length && emergenciasActivas.length > 0) {
+      setEmergenciaIdx(0)
+    }
+  }, [emergenciaIdx, emergenciasActivas.length])
 
   const matchesEnCurso = useMemo(
     () => matches.filter((m) => ['pendiente_aceptacion', 'aceptado', 'finalizado'].includes(m.estado)),
@@ -449,7 +470,8 @@ export default function UberCommunityPage({
 
         {/* Banner crítico si hay emergencias activas */}
         {emergenciasActivas.length > 0 && (() => {
-          const emgActiva = emergenciasActivas[0]
+          const idxSeguro = Math.min(emergenciaIdx, emergenciasActivas.length - 1)
+          const emgActiva = emergenciasActivas[idxSeguro] || emergenciasActivas[0]
           const distEmg = distanciaMetrosExacta(
             puntoBusqueda?.lat,
             puntoBusqueda?.lng,
@@ -515,20 +537,38 @@ export default function UberCommunityPage({
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setAlertaMinimizada((v) => !v)}
-                  aria-expanded={!alertaMinimizada}
-                  aria-label={alertaMinimizada ? 'Expandir detalles de alerta' : 'Minimizar alerta'}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-white/20 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-white/30"
-                >
-                  <span>{alertaMinimizada ? 'Ver' : 'Minimizar'}</span>
-                  {alertaMinimizada ? (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  ) : (
-                    <ChevronUp className="h-3.5 w-3.5" />
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {emergenciasActivas.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEmergenciaIdx((prev) => (prev + 1) % emergenciasActivas.length)
+                      }
+                      aria-label="Ver siguiente alerta activa"
+                      className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-xl bg-amber-300 px-2 py-1 text-[11px] font-black text-slate-950 hover:bg-amber-200"
+                    >
+                      <span>
+                        {idxSeguro + 1}/{emergenciasActivas.length}
+                      </span>
+                      <ChevronRight className="h-3 w-3" />
+                    </button>
                   )}
-                </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAlertaMinimizada((v) => !v)}
+                    aria-expanded={!alertaMinimizada}
+                    aria-label={alertaMinimizada ? 'Expandir detalles de alerta' : 'Minimizar alerta'}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-white/20 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-white/30"
+                  >
+                    <span>{alertaMinimizada ? 'Ver' : 'Minimizar'}</span>
+                    {alertaMinimizada ? (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {/* Fila 2 y 3: Descripción completa + acciones claras (ocultables al minimizar) */}
@@ -716,6 +756,52 @@ export default function UberCommunityPage({
         usuarioId={historialUsuarioId}
         onClose={() => setHistorialUsuarioId(null)}
       />
+
+      {alertaEntrante?.emergencia && (() => {
+        const emgLive =
+          emergenciasActivas.find((e) => e.id === alertaEntrante.emergencia.id) ||
+          alertaEntrante.emergencia
+        const distEntrante = distanciaMetrosExacta(
+          puntoBusqueda?.lat,
+          puntoBusqueda?.lng,
+          emgLive.lat,
+          emgLive.lng
+        )
+        const uidAct = usuarioActual?.id
+        const nomAct = (usuarioActual?.nombre || '').trim().toLowerCase()
+        const yaASalvoEntrante = Boolean(
+          (emgLive.vecinos_a_salvo || []).some(
+            (v) =>
+              (uidAct && v.usuario_id === uidAct) ||
+              (nomAct && (v.usuario_nombre || '').trim().toLowerCase() === nomAct)
+          )
+        )
+        return (
+          <AlertaEntranteModal
+            alertaEntrante={{ ...alertaEntrante, emergencia: emgLive }}
+            distanciaMetros={distEntrante}
+            yaASalvo={yaASalvoEntrante}
+            loading={loading}
+            onEstoyASalvo={onEstoyASalvo}
+            onSonidoActivado={onSonidoAlertaActivado}
+            onVerEnMapa={(emg) => {
+              if (emg?.lat != null && emg?.lng != null) {
+                onSelectPunto({
+                  lat: emg.lat,
+                  lng: emg.lng,
+                  direccion: emg.direccion_ref || 'Foco de emergencia',
+                })
+              }
+              setSheetSize('collapsed')
+              setAlertaMinimizada(false)
+              if (onCerrarAlertaEntrante) onCerrarAlertaEntrante()
+            }}
+            onCerrar={() => {
+              if (onCerrarAlertaEntrante) onCerrarAlertaEntrante()
+            }}
+          />
+        )
+      })()}
     </div>
   )
 }

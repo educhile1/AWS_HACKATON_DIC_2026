@@ -237,6 +237,10 @@ class ComunidadRepository:
             copia_e["vecinos_a_salvo"] = salvos
             copia_e["total_vecinos_a_salvo"] = len(salvos)
             emergencias_enriquecidas.append(copia_e)
+        emergencias_enriquecidas.sort(
+            key=lambda e: (e.get("estado") == "activa", str(e.get("creada_en") or "")),
+            reverse=True,
+        )
 
         ofertas_enriquecidas = []
         for alim in ofertas_alimentos:
@@ -1412,12 +1416,35 @@ class ComunidadRepository:
     # --- Emergencias y Solicitudes ---
 
     def listar_emergencias(self, solo_activas: bool = True) -> list[dict[str, Any]]:
-        """Lista las emergencias de difusión general."""
+        """Lista las emergencias de difusión general ordenadas con la más reciente primero."""
         with self._lock:
-            emergencias = self._read_db().get("emergencias_activas", [])
-        if solo_activas:
-            return [e for e in emergencias if e.get("estado") == "activa"]
-        return emergencias
+            data = self._read_db()
+        emergencias = data.get("emergencias_activas", [])
+        confirmaciones = data.get("emergencia_confirmaciones", [])
+        conf_por_emg: dict[str, list[dict[str, Any]]] = {}
+        for conf in confirmaciones:
+            eid = conf.get("emergencia_id")
+            if eid:
+                conf_por_emg.setdefault(eid, []).append(conf)
+
+        enriquecidas: list[dict[str, Any]] = []
+        for emg in emergencias:
+            if solo_activas and emg.get("estado") != "activa":
+                continue
+            copia = dict(emg)
+            confs = conf_por_emg.get(emg.get("id", ""), [])
+            salvos = list(copia.get("vecinos_a_salvo") or [])
+            copia["confirmaciones_cierre"] = confs
+            copia["total_confirmaciones_cierre"] = len(confs)
+            copia["vecinos_a_salvo"] = salvos
+            copia["total_vecinos_a_salvo"] = len(salvos)
+            enriquecidas.append(copia)
+
+        enriquecidas.sort(
+            key=lambda e: (e.get("estado") == "activa", str(e.get("creada_en") or "")),
+            reverse=True,
+        )
+        return enriquecidas
 
     def registrar_emergencia(self, datos_emergencia: dict[str, Any]) -> dict[str, Any]:
         """Registra una emergencia general inmediata (sin requerir match ni aceptación)."""

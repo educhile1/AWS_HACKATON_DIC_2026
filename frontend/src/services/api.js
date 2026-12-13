@@ -232,6 +232,14 @@ export function crearCalificacion(payload) {
   })
 }
 
+export function getEmergencias({ lat = null, lng = null } = {}) {
+  const params = new URLSearchParams()
+  if (lat != null) params.set('lat', String(lat))
+  if (lng != null) params.set('lng', String(lng))
+  const qs = params.toString()
+  return request(`/api/emergencias${qs ? `?${qs}` : ''}`, { cache: 'no-store' })
+}
+
 export function crearEmergencia(payload) {
   return request('/api/emergencias', {
     method: 'POST',

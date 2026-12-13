@@ -25,6 +25,7 @@ from fastapi import (
     Header,
     HTTPException,
     Request,
+    Response,
     UploadFile,
     WebSocket,
     WebSocketDisconnect,
@@ -1504,9 +1505,20 @@ async def registrar_calificacion(
 
 
 @app.get("/api/emergencias")
-def listar_emergencias() -> dict[str, Any]:
-    """Retorna todas las emergencias generales activas (sin filtro de radio)."""
+def listar_emergencias(
+    response: Response,
+    lat: float | None = None,
+    lng: float | None = None,
+) -> dict[str, Any]:
+    """Retorna todas las emergencias generales activas más recientes primero (sin caché)."""
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
     emergencias = repo.listar_emergencias(solo_activas=True)
+    if lat is not None and lng is not None:
+        for emg in emergencias:
+            if emg.get("lat") is not None and emg.get("lng") is not None:
+                emg["distancia_metros"] = calcular_distancia_metros(
+                    lat, lng, float(emg["lat"]), float(emg["lng"])
+                )
     return {"emergencias_activas": emergencias, "total": len(emergencias)}
 
 

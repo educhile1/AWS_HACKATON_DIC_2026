@@ -331,7 +331,9 @@ class ComunidadSQLiteRepository(ComunidadRepository):
             ]
 
             emergencias_activas = []
-            for r in conn.execute("SELECT * FROM emergencias ORDER BY rowid").fetchall():
+            for r in conn.execute(
+                "SELECT * FROM emergencias ORDER BY creada_en DESC, rowid DESC"
+            ).fetchall():
                 item = {
                     "id": r["id"],
                     "reportado_por_usuario_id": r["reportado_por_usuario_id"],

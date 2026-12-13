@@ -14,6 +14,7 @@ import {
   enviarPedidoLibre,
   getAlimentos,
   getAuthMe,
+  getEmergencias,
   getEstadoComunidad,
   getTrabajos,
   guardarUsuario,
@@ -30,7 +31,11 @@ import {
   simularCopiloto,
   solicitarAlimento,
 } from './services/api'
-import { emitirPitidoAlerta } from './utils/voz'
+import {
+  detenerAlarmaEmergencia,
+  emitirAlarmaEmergencia,
+  instalarDesbloqueoAudioMovil,
+} from './utils/voz'
 
 const ArquitectoAwsPage = lazy(() => import('./pages/ArquitectoAwsPage'))
 
@@ -69,6 +74,7 @@ export default function App() {
   const [cargandoInicial, setCargandoInicial] = useState(true)
   const [backendOnline, setBackendOnline] = useState(true)
   const [statusNotice, setStatusNotice] = useState(null)
+  const [alertaEntrante, setAlertaEntrante] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
 
@@ -77,6 +83,13 @@ export default function App() {
   const usuarioRef = useRef(usuarioActual)
   const simDebounceRef = useRef(null)
   const refetchDebounceRef = useRef(null)
+  const knownEmergencyIdsRef = useRef(new Set())
+  const emergenciesSeededRef = useRef(false)
+  const ownCreatedEmergencyIdsRef = useRef(new Set())
+
+  useEffect(() => {
+    instalarDesbloqueoAudioMovil()
+  }, [])
 
   useEffect(() => {
     puntoRef.current = puntoBusqueda
@@ -125,11 +138,58 @@ export default function App() {
     }
   }, [])
 
+  const evaluarNuevasEmergencias = useCallback((listaEmergencias = [], { soloSembrar = false } = {}) => {
+    const activas = (listaEmergencias || []).filter((e) => e && e.estado === 'activa')
+    if (soloSembrar || !emergenciesSeededRef.current) {
+      knownEmergencyIdsRef.current = new Set(activas.map((e) => e.id))
+      emergenciesSeededRef.current = true
+      return []
+    }
+
+    const nuevas = activas.filter(
+      (e) =>
+        e.id &&
+        !knownEmergencyIdsRef.current.has(e.id) &&
+        !ownCreatedEmergencyIdsRef.current.has(e.id)
+    )
+
+    for (const e of activas) {
+      if (e.id) knownEmergencyIdsRef.current.add(e.id)
+    }
+
+    if (nuevas.length > 0) {
+      const principal = nuevas[0]
+      const resAudio = emitirAlarmaEmergencia({ pulsos: 4 })
+      setAlertaEntrante({
+        emergencia: principal,
+        sonidoBloqueado: Boolean(resAudio?.bloqueadoPorNavegador),
+        recibidaEn: Date.now(),
+      })
+      setStatusNotice(
+        `🚨 ALERTA URGENTE (${principal.etiqueta}): ${principal.titulo} — ${principal.direccion_ref}`
+      )
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try {
+          new Notification(`🚨 BarrioVivo AI — ${principal.etiqueta}`, {
+            body: `${principal.titulo} (${principal.direccion_ref})`,
+            tag: `emergencia-${principal.id}`,
+            requireInteraction: true,
+          })
+        } catch {
+          // algunos navegadores móviles restringen new Notification sin Service Worker
+        }
+      }
+    }
+
+    return nuevas
+  }, [])
+
   const refrescarEstado = useCallback(async () => {
     try {
       const estado = await getEstadoComunidad()
       setComunidad(estado)
       setBackendOnline(true)
+      evaluarNuevasEmergencias(estado?.emergencias_activas || [])
       if (usuarioRef.current) {
         const actualizado = estado.usuarios?.find((u) => u.id === usuarioRef.current.id)
         if (actualizado) setUsuarioActual(actualizado)
@@ -143,7 +203,7 @@ export default function App() {
       setBackendOnline(false)
       return null
     }
-  }, [cargarAlimentos, cargarTrabajos])
+  }, [cargarAlimentos, cargarTrabajos, evaluarNuevasEmergencias])
 
   const ejecutarSimulacion = useCallback(
     async (ctx, scenarioId = null, punto = puntoBusqueda, radio = radioMetros) => {
@@ -187,6 +247,7 @@ export default function App() {
     const radioInit = radioRef.current
     const estado = await getEstadoComunidad()
     setComunidad(estado)
+    evaluarNuevasEmergencias(estado?.emergencias_activas || [], { soloSembrar: true })
     setBackendOnline(true)
     if (estado?.barrio?.centro) {
       puntoInit = {
@@ -201,7 +262,7 @@ export default function App() {
       cargarTrabajos(puntoInit, radioInit),
     ])
     return estado
-  }, [cargarAlimentos, cargarTrabajos])
+  }, [cargarAlimentos, cargarTrabajos, evaluarNuevasEmergencias])
 
   const inicializarApp = useCallback(async () => {
     setCargandoInicial(true)
@@ -295,10 +356,34 @@ export default function App() {
           )
 
           if (esEmergencia) {
-            // Emergencias jamás son opcionales: siempre avisan en pantalla y navegador
-            emitirPitidoAlerta()
+            // Emergencias jamás son opcionales: siempre avisan al instante con sonido, vibración y modal
+            if (msg.entidad_id && !ownCreatedEmergencyIdsRef.current.has(msg.entidad_id)) {
+              const resAudio = emitirAlarmaEmergencia({ pulsos: 4 })
+              // Consultamos de inmediato las emergencias para abrir el modal sin esperar el debounce
+              getEmergencias({
+                lat: puntoRef.current?.lat,
+                lng: puntoRef.current?.lng,
+              })
+                .then((dataEmg) => {
+                  const activas = dataEmg?.emergencias_activas || []
+                  const encontrada = activas.find((e) => e.id === msg.entidad_id) || activas[0]
+                  if (encontrada) {
+                    knownEmergencyIdsRef.current.add(encontrada.id)
+                    setAlertaEntrante({
+                      emergencia: encontrada,
+                      sonidoBloqueado: Boolean(resAudio?.bloqueadoPorNavegador),
+                      recibidaEn: Date.now(),
+                    })
+                  }
+                })
+                .catch(() => {})
+            }
             if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-              new Notification('BarrioVivo AI — Alerta Urgente', { body: msg.resumen })
+              try {
+                new Notification('🚨 BarrioVivo AI — Alerta Urgente', { body: msg.resumen })
+              } catch {
+                // silencioso en navegadores móviles sin SW
+              }
             }
             if (msg.resumen) {
               setStatusNotice(`🚨 ${msg.resumen}`)
@@ -352,7 +437,53 @@ export default function App() {
     }
   }, [autenticado, refrescarEstado])
 
-  // Polling de respaldo cada 15s cuando el WebSocket no está conectado (ej. HTTP API en AWS Lambda)
+  // Vigilancia rápida de emergencias (cada 2.5 s) + re-verificación al volver a enfocar el celular.
+  // Garantiza entrega casi instantánea en teléfonos incluso sobre AWS API Gateway HTTP API (sin WebSocket)
+  // o si el socket móvil se suspendió en segundo plano.
+  useEffect(() => {
+    if (!autenticado) return undefined
+    let activo = true
+    let enVuelo = false
+
+    const chequearEmergencias = async () => {
+      if (!activo || enVuelo) return
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      enVuelo = true
+      try {
+        const res = await getEmergencias({
+          lat: puntoRef.current?.lat,
+          lng: puntoRef.current?.lng,
+        })
+        if (!activo) return
+        const nuevas = evaluarNuevasEmergencias(res?.emergencias_activas || [])
+        if (nuevas.length > 0) {
+          refrescarEstado()
+        }
+      } catch {
+        // silencioso: el siguiente ciclo reintenta
+      } finally {
+        enVuelo = false
+      }
+    }
+
+    const timer = setInterval(chequearEmergencias, 2500)
+    const onResume = () => {
+      chequearEmergencias()
+    }
+    window.addEventListener('focus', onResume)
+    window.addEventListener('online', onResume)
+    document.addEventListener('visibilitychange', onResume)
+
+    return () => {
+      activo = false
+      clearInterval(timer)
+      window.removeEventListener('focus', onResume)
+      window.removeEventListener('online', onResume)
+      document.removeEventListener('visibilitychange', onResume)
+    }
+  }, [autenticado, evaluarNuevasEmergencias, refrescarEstado])
+
+  // Polling de respaldo general cada 15s cuando el WebSocket no está conectado (ej. HTTP API en AWS Lambda)
   useEffect(() => {
     if (!autenticado || wsConnected) return undefined
     const timer = setInterval(() => {
@@ -402,8 +533,13 @@ export default function App() {
   }
 
   const handleLogout = () => {
+    detenerAlarmaEmergencia()
     localStorage.removeItem('nexovecinal_token')
     localStorage.removeItem('nexovecinal_user_id')
+    knownEmergencyIdsRef.current = new Set()
+    ownCreatedEmergencyIdsRef.current = new Set()
+    emergenciesSeededRef.current = false
+    setAlertaEntrante(null)
     setAutenticado(false)
     setUsuarioActual(null)
     setWsConnected(false)
@@ -656,10 +792,14 @@ export default function App() {
     setError(null)
     try {
       const res = await crearEmergencia(payload)
+      if (res.emergencia?.id) {
+        ownCreatedEmergencyIdsRef.current.add(res.emergencia.id)
+        knownEmergencyIdsRef.current.add(res.emergencia.id)
+      }
       if (res.estado_comunidad) setComunidad(res.estado_comunidad)
       const amCount = res.adultos_mayores_en_zona?.length || 0
       setStatusNotice(
-        `Alerta (${res.emergencia.etiqueta}) difundida. ${amCount} adultos mayores priorizados en zona.`
+        `Alerta (${res.emergencia.etiqueta}) difundida a dispositivos cercanos. ${amCount} adultos mayores priorizados.`
       )
     } catch (err) {
       setError(`Error al enviar alerta: ${err.message}`)
@@ -817,6 +957,13 @@ export default function App() {
                 onEstoyASalvo={handleEstoyASalvo}
                 onResolverEmergencia={handleResolverEmergencia}
                 onReiniciarDemo={handleReiniciarDemo}
+                alertaEntrante={alertaEntrante}
+                onCerrarAlertaEntrante={() => setAlertaEntrante(null)}
+                onSonidoAlertaActivado={() =>
+                  setAlertaEntrante((prev) =>
+                    prev ? { ...prev, sonidoBloqueado: false } : null
+                  )
+                }
                 easyRead={easyRead}
                 onToggleEasyRead={() => setEasyRead((v) => !v)}
                 wsConnected={wsConnected}
