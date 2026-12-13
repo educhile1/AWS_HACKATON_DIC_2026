@@ -474,7 +474,7 @@
       "direccion_ref": "Avenida Italia #1310",
       "lat": -33.4474,
       "lng": -70.6253,
-      "disponible_hasta": "20:30",
+      "disponible_hasta": "21:30",
       "estado": "disponible",
       "creada_en": "2026-12-12T14:20:00"
     },
@@ -495,7 +495,7 @@
       "direccion_ref": "Calle Las Acacias #95",
       "lat": -33.4449,
       "lng": -70.6237,
-      "disponible_hasta": "20:00",
+      "disponible_hasta": "21:15",
       "estado": "disponible",
       "creada_en": "2026-12-12T14:35:00"
     }

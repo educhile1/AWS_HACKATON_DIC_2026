@@ -17,6 +17,12 @@ import main  # noqa: E402
 from services.repository import ComunidadRepository  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _reloj_determinista_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fija reloj determinista (18:00) para que las pruebas no dependan de la hora UTC/local."""
+    monkeypatch.setenv("NEXO_HORA_DEMO", "18:00")
+
+
 @pytest.fixture()
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Provee un TestClient aislado con copia temporal del seed y carpeta temporal de uploads."""
@@ -37,7 +43,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(main, "repo", repo_tmp)
     monkeypatch.setattr(main, "ALIMENTOS_UPLOADS_DIR", tmp_uploads)
 
-    for var in ("NEXO_REQUIRE_AUTH", "NEXO_HORA_DEMO", "BEDROCK_MODE", "SAGEMAKER_ENDPOINT_NAME", "UPLOADS_BUCKET"):
+    for var in ("NEXO_REQUIRE_AUTH", "BEDROCK_MODE", "SAGEMAKER_ENDPOINT_NAME", "UPLOADS_BUCKET"):
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("NEXO_HORA_DEMO", "18:00")
 
     return TestClient(main.app)

@@ -66,13 +66,26 @@ En `/login` puedes usar las tarjetas **"Probar la app en 1 clic"** o ingresar ma
   cd frontend; npm run build
   ```
 
-### 2. Despliegue Serverless en AWS (Lambda liviana con `requirements.txt`)
-`backend/requirements.txt` contiene únicamente el runtime ligero (`fastapi`, `mangum`, `boto3`, `pydantic`, sin `scikit-learn`/`pandas`) para cumplir holgadamente el límite de 250 MB de AWS Lambda, con respaldo heurístico automático si no hay endpoint activo:
+### 2. Despliegue Serverless en AWS (Lambda liviana + Amazon Amplify)
+`backend/requirements.txt` contiene únicamente el runtime ligero (`fastapi`, `mangum`, `boto3`, `pydantic`, sin `scikit-learn`/`pandas`) y `backend/.samignore` excluye `.venv/`, tests y datasets locales para cumplir holgadamente el límite de **250 MB** de AWS Lambda (con respaldo heurístico automático si no hay endpoint SageMaker activo):
 
 ```bash
+# 1. Compilar y desplegar Backend Serverless (Lambda + API Gateway + DynamoDB + S3 + IAM)
 sam build -t infra/template.yaml
 sam deploy --guided
+# Durante --guided, completa:
+#   - NexoSecret: secreto aleatorio (>=16 caracteres) para firmar tokens Bearer
+#   - CorsOrigins: URL pública de tu app en Amazon Amplify (ej. https://main.xxxx.amplifyapp.com)
+#   - SageMakerEndpointName / BedrockModelId (por defecto us.amazon.nova-lite-v1:0)
 ```
+
+**Frontend en Amazon Amplify Hosting (`amplify.yml` incluido en la raíz):**
+1. Conecta el repositorio en **Amazon Amplify** (detectará automáticamente `amplify.yml` con `appRoot: frontend`).
+2. Configura las variables de entorno en Amplify (ver `frontend/.env.example`):
+   - `VITE_API_URL`: URL del output `NexoVecinalApiUrl` de `sam deploy` (sin barra final o con ella, el cliente la normaliza).
+   - `VITE_DISABLE_WS`: `true` (evita intentos WebSocket sobre HTTP API y activa polling limpio cada 15s).
+3. Agrega la regla **Rewrites and redirects** en Amplify para rutas SPA (`/login`, `/arquitecto`):
+   - Source: `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json)$)([^.]+$)/>` → Target: `/index.html` → Type: `200 (Rewrite)`.
 
 ---
 
@@ -85,5 +98,7 @@ sam deploy --guided
 | `SAGEMAKER_ENDPOINT_NAME` | *(vacío)* | Endpoint en `sagemaker-runtime` (usa modelo local o heurística pura si falla) |
 | `REKOGNITION_ENABLED` | `false` | `true` (o `UPLOADS_BUCKET` activo) valida fotos con `detect_moderation_labels` |
 | `REPO_BACKEND` | `sqlite` | `sqlite` (local relacional FK), `json` o `dynamodb` (`ComunidadDynamoRepository`) |
-| `UPLOADS_BUCKET` | *(vacío)* | Bucket S3 privado; genera Presigned GET URLs de 3600s |
+| `UPLOADS_BUCKET` | *(vacío)* | Bucket S3 privado; genera Presigned GET URLs de 3600s en todos los endpoints |
 | `NEXO_REQUIRE_AUTH` | `false` | `true` exige Bearer Token en endpoints mutantes (sin bloquear `/login`, `/me` ni `/demo-users`) |
+| `NEXO_SECRET` | *(dev local)* | Secreto HMAC para tokens Bearer (**obligatorio en Lambda vía `infra/template.yaml`**) |
+| `NEXO_DISABLE_DEMO_USERS` | `false` | `true` oculta las cuentas demo en `/api/auth/demo-users` |

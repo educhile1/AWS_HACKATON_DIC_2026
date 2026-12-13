@@ -11,10 +11,8 @@ Parameters:
   RepoBackend:
     Type: String
     Default: dynamodb
-    AllowedValues: [dynamodb, postgres]
-  DatabaseUrl:
-    Type: String
-    Default: ''
+    AllowedValues: [dynamodb]
+    Description: Motor serverless persistente soportado en Lambda (DynamoDB)
   SageMakerEndpointName:
     Type: String
     Default: nexovecinal-predictivo-prod
@@ -23,7 +21,22 @@ Parameters:
     Default: us.amazon.nova-lite-v1:0
   CorsOrigins:
     Type: String
-    Default: https://nexovecinal.example.com
+    Default: https://main.example.amplifyapp.com
+    Description: Origenes permitidos separados por coma (ej. URL de Amazon Amplify)
+  NexoSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    Description: Secreto HMAC (>=16 caracteres) para firmar tokens Bearer en Lambda
+  DisableDemoUsers:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Definir en 'true' en produccion real para desactivar /api/auth/demo-users
+  DemoClockTime:
+    Type: String
+    Default: '18:30'
+    Description: Hora fija HH:MM para demos 24/7 de jurado (dejar vacio para reloj real America/Santiago)
 
 Globals:
   Function:
@@ -44,8 +57,8 @@ Resources:
       CorsConfiguration:
         CorsRules:
           - AllowedHeaders: ['*']
-            AllowedMethods: [GET, PUT, POST]
-            AllowedOrigins: ['*']
+            AllowedMethods: [GET, PUT, HEAD]
+            AllowedOrigins: !Split [',', !Ref CorsOrigins]
 
   ComunidadTable:
     Type: AWS::DynamoDB::Table
@@ -59,6 +72,7 @@ Resources:
         - AttributeName: id
           KeyType: HASH
 
+  # Tablas dedicadas provisionadas para escalamiento multi-tabla (exportables con export_to_aws.py)
   UsuariosTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -143,7 +157,7 @@ Resources:
         - ALLOW_USER_SRP_AUTH
 
   # Nota: HttpApi no mantiene conexiones WebSocket persistentes; el frontend activa
-  # polling cada 15s como respaldo automático, o se puede añadir un AWS::ApiGatewayV2::Api WebSocket.
+  # polling cada 15s automaticamente (o con VITE_DISABLE_WS=true).
   NexoVecinalApiFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -155,13 +169,17 @@ Resources:
           BEDROCK_MODE: live
           BEDROCK_MODEL_ID: !Ref BedrockModelId
           SAGEMAKER_ENDPOINT_NAME: !Ref SageMakerEndpointName
+          REKOGNITION_ENABLED: 'true'
           REPO_BACKEND: !Ref RepoBackend
-          DATABASE_URL: !Ref DatabaseUrl
           COMUNIDAD_TABLE: !Ref ComunidadTable
           UPLOADS_BUCKET: !Ref AlimentosUploadsBucket
           COGNITO_USER_POOL_ID: !Ref NexoVecinalUserPool
           CORS_ORIGINS: !Ref CorsOrigins
           NEXO_REQUIRE_AUTH: 'true'
+          NEXO_SECRET: !Ref NexoSecret
+          NEXO_DISABLE_DEMO_USERS: !Ref DisableDemoUsers
+          NEXO_TIMEZONE: America/Santiago
+          NEXO_HORA_DEMO: !Ref DemoClockTime
       Policies:
         - S3CrudPolicy:
             BucketName: !Ref AlimentosUploadsBucket
@@ -178,11 +196,22 @@ Resources:
         - DynamoDBCrudPolicy:
             TableName: !Ref TrabajosTable
         - Statement:
-            - Effect: Allow
+            - Sid: InvokeSageMakerEndpoint
+              Effect: Allow
               Action:
                 - sagemaker:InvokeEndpoint
+              Resource: !Sub 'arn:aws:sagemaker:${AWS::Region}:${AWS::AccountId}:endpoint/${SageMakerEndpointName}'
+            - Sid: InvokeBedrockModelsAndInferenceProfiles
+              Effect: Allow
+              Action:
                 - bedrock:InvokeModel
                 - bedrock:InvokeModelWithResponseStream
+              Resource:
+                - 'arn:aws:bedrock:*::foundation-model/*'
+                - !Sub 'arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*'
+            - Sid: RekognitionModeration
+              Effect: Allow
+              Action:
                 - rekognition:DetectModerationLabels
               Resource: '*'
       Events:

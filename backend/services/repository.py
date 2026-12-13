@@ -15,7 +15,7 @@ import re
 import shutil
 import threading
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -38,12 +38,18 @@ def _enmascarar_email(email: str | None) -> str:
 
 
 def _hora_actual_minutos() -> int:
-    """Minutos desde medianoche; `NEXO_HORA_DEMO=HH:MM` permite simular la hora en demos."""
+    """Minutos desde medianoche en zona del barrio (`NEXO_TIMEZONE`) o reloj simulado (`NEXO_HORA_DEMO`)."""
     simulada = os.getenv("NEXO_HORA_DEMO", "").strip()
     if re.fullmatch(r"\d{1,2}:\d{2}", simulada):
         h, m = simulada.split(":")
         return int(h) * 60 + int(m)
-    ahora = datetime.now()
+    tz_name = os.getenv("NEXO_TIMEZONE", "America/Santiago").strip()
+    try:
+        from zoneinfo import ZoneInfo
+
+        ahora = datetime.now(ZoneInfo(tz_name))
+    except Exception:
+        ahora = datetime.now(timezone(timedelta(hours=-3)))
     return ahora.hour * 60 + ahora.minute
 
 

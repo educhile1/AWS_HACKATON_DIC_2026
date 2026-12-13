@@ -36,7 +36,13 @@ from pydantic import BaseModel, Field
 BACKEND_DIR = Path(__file__).resolve().parent
 UPLOADS_DIR = BACKEND_DIR / "uploads"
 ALIMENTOS_UPLOADS_DIR = UPLOADS_DIR / "alimentos"
-ALIMENTOS_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+try:
+    ALIMENTOS_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    # En AWS Lambda `/var/task` es de solo lectura: degradar a `/tmp` si faltara el directorio.
+    UPLOADS_DIR = Path("/tmp/nexovecinal_uploads")
+    ALIMENTOS_UPLOADS_DIR = UPLOADS_DIR / "alimentos"
+    ALIMENTOS_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
 
 if str(BACKEND_DIR) not in sys.path:
@@ -98,7 +104,8 @@ async def security_headers_uploads(request: Request, call_next: Any) -> Any:
     return response
 
 
-app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
+if UPLOADS_DIR.exists():
+    app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 
 repo = get_repository()
 ws_manager = ConnectionManager()
@@ -626,12 +633,24 @@ def resumen_export_aws() -> dict[str, Any]:
 
 
 @app.post("/api/export/aws-generar")
-def generar_export_aws() -> dict[str, Any]:
-    """Genera el paquete completo de migración a AWS en `infra/exports/`."""
+def generar_export_aws(
+    _usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
+    """Genera el paquete completo de migración a AWS en `infra/exports/` (o `/tmp` en Lambda)."""
     from scripts.export_to_aws import exportar_bundle_aws
 
     estado = repo.obtener_estado_completo()
-    manifest = exportar_bundle_aws(estado, uploads_dir=ALIMENTOS_UPLOADS_DIR)
+    out_dir = Path("/tmp/nexovecinal_exports") if os.getenv("AWS_LAMBDA_FUNCTION_NAME") else None
+    try:
+        manifest = exportar_bundle_aws(
+            estado, output_dir=out_dir, uploads_dir=ALIMENTOS_UPLOADS_DIR
+        )
+    except OSError:
+        manifest = exportar_bundle_aws(
+            estado,
+            output_dir=Path("/tmp/nexovecinal_exports"),
+            uploads_dir=ALIMENTOS_UPLOADS_DIR,
+        )
     return {
         "status": "ok",
         "mensaje": "Paquete AWS generado (RDS PostgreSQL, DynamoDB, Cognito y S3).",
@@ -643,16 +662,21 @@ def generar_export_aws() -> dict[str, Any]:
 
 
 @app.post("/api/demo/reiniciar")
-async def reiniciar_demo() -> dict[str, Any]:
+async def reiniciar_demo(
+    _usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
     """Restaura `comunidad_db.json` desde el seed y elimina imágenes temporales subidas."""
     repo.reiniciar_demo()
-    for archivo in ALIMENTOS_UPLOADS_DIR.glob("comida-*"):
-        archivo.unlink(missing_ok=True)
+    try:
+        for archivo in ALIMENTOS_UPLOADS_DIR.glob("comida-*"):
+            archivo.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Sistema de archivos de solo lectura al limpiar imágenes temporales.")
     await ws_manager.broadcast("demo_reiniciada", "Datos de demostración restaurados")
     return {
         "status": "ok",
         "mensaje": "Demo restaurada al estado inicial.",
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -675,7 +699,7 @@ def guardar_usuario(payload: UsuarioPerfilRequest) -> dict[str, Any]:
         "status": "ok",
         "token": token,
         "usuario": _sanitizar_usuario(usuario),
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -735,7 +759,7 @@ async def publicar_trabajo(
         "status": "ok",
         "mensaje": "Oportunidad de trabajo publicada en el barrio.",
         "trabajo": oferta,
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -774,7 +798,7 @@ async def postular_a_trabajo(
         "status": "ok",
         "mensaje": mensaje,
         **resultado,
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -936,9 +960,9 @@ async def solicitar_alimento(
     return {
         "status": "ok",
         "mensaje": mensaje,
-        "oferta": resultado["oferta"],
+        "oferta": _serializar_oferta_alimento(resultado["oferta"]),
         "match": resultado["match"],
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -1066,7 +1090,7 @@ async def procesar_pedido_libre(payload: PedidoLibreRequest) -> dict[str, Any]:
         "filtro_geo": estado_filtrado["filtro_geo"],
         "emergencia_registrada": emergencia_registrada,
         "solicitud_registrada": solicitud_registrada,
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -1123,7 +1147,7 @@ async def crear_requerimiento_geolocalizado(
         "filtro_geo": estado_filtrado["filtro_geo"],
         "sagemaker_raw": resultado["sagemaker_raw"],
         "bedrock_plan": resultado["bedrock_plan"],
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -1153,7 +1177,7 @@ async def proponer_match(
         "status": "ok",
         "mensaje": mensaje,
         "match": match_creado,
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -1229,7 +1253,7 @@ async def responder_match(
         "mensaje": mensaje,
         "match": resultado["match"],
         "match_reasignado": resultado["match_reasignado"],
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -1250,7 +1274,7 @@ async def finalizar_match(
         "status": "ok",
         "mensaje": mensaje,
         "match": match_obj,
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -1309,7 +1333,7 @@ async def enviar_mensaje_match(
         "status": "ok",
         "mensaje_enviado": msg,
         "mensajes": repo.listar_mensajes_match(match_id),
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -1336,7 +1360,7 @@ async def registrar_calificacion(
         "status": "ok",
         "mensaje": mensaje,
         **res,
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -1401,7 +1425,7 @@ async def crear_emergencia_general(
             f"[ALERTA GENERAL - {meta['etiqueta'].upper()}] {emergencia['titulo']}. "
             f"Ubicación: {emergencia['direccion_ref']}. {emergencia['descripcion']}"
         ),
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -1450,7 +1474,7 @@ async def confirmar_control_emergencia(
         "status": "ok",
         "mensaje": mensaje,
         **res,
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
@@ -1483,7 +1507,10 @@ async def marcar_vecino_a_salvo(
 
 
 @app.post("/api/emergencias/{emergencia_id}/resolver")
-async def resolver_emergencia(emergencia_id: str) -> dict[str, Any]:
+async def resolver_emergencia(
+    emergencia_id: str,
+    _usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
     """Marca una emergencia general como controlada/resuelta."""
     try:
         emergencia = repo.resolver_emergencia(emergencia_id)
@@ -1496,19 +1523,22 @@ async def resolver_emergencia(emergencia_id: str) -> dict[str, Any]:
         "status": "ok",
         "mensaje": mensaje,
         "emergencia": emergencia,
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 
 @app.post("/api/coordinar-accion")
-def coordinar_accion(payload: CoordinarAccionRequest) -> dict[str, Any]:
+def coordinar_accion(
+    payload: CoordinarAccionRequest,
+    _usuario_auth: dict[str, Any] | None = Depends(usuario_autenticado_opcional),
+) -> dict[str, Any]:
     """Marca una acción recomendada como coordinada y actualiza el repositorio."""
     accion = repo.marcar_accion_coordinada(payload.model_dump())
     return {
         "status": "ok",
         "mensaje": f"Coordinación activada con {accion['voluntario_nombre']}.",
         "accion": accion,
-        "estado_comunidad": repo.obtener_estado_publico(),
+        "estado_comunidad": _estado_publico_resuelto(),
     }
 
 

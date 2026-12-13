@@ -77,6 +77,13 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                 conn.execute(
                     "ALTER TABLE emergencias ADD COLUMN vecinos_a_salvo_json TEXT NOT NULL DEFAULT '[]';"
                 )
+            cols_alim = {
+                row["name"] for row in conn.execute("PRAGMA table_info(ofertas_alimentos);").fetchall()
+            }
+            if "moderacion_estado" not in cols_alim:
+                conn.execute(
+                    "ALTER TABLE ofertas_alimentos ADD COLUMN moderacion_estado TEXT NOT NULL DEFAULT 'aprobada_local';"
+                )
             count = conn.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0]
             trab_count = conn.execute("SELECT COUNT(*) FROM ofertas_trabajo").fetchone()[0]
             cal_count = conn.execute("SELECT COUNT(*) FROM calificaciones").fetchone()[0]
@@ -221,6 +228,7 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                     "precio_simbolico": int(r["precio_simbolico"]),
                     "estado_alimento": r["estado_alimento"],
                     "imagen_url": r["imagen_url"],
+                    "moderacion_estado": r["moderacion_estado"] or "aprobada_local",
                     "ofertante_id": r["ofertante_id"] or "usr-anon",
                     "comercio_id": r["comercio_id"],
                     "ofertante_nombre": r["ofertante_nombre"],
@@ -628,10 +636,10 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                     INSERT INTO ofertas_alimentos (
                         id, ofertante_id, comercio_id, titulo, descripcion,
                         cantidad_raciones, raciones_disponibles, modalidad,
-                        precio_simbolico, estado_alimento, imagen_url,
+                        precio_simbolico, estado_alimento, imagen_url, moderacion_estado,
                         ofertante_nombre, ofertante_rating, direccion_ref,
                         lat, lng, disponible_hasta, estado, creada_en
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         o["id"],
@@ -645,6 +653,7 @@ class ComunidadSQLiteRepository(ComunidadRepository):
                         int(o.get("precio_simbolico", 0)),
                         o.get("estado_alimento", "lista_para_servir"),
                         o.get("imagen_url", ""),
+                        o.get("moderacion_estado", "aprobada_local"),
                         o.get("ofertante_nombre", ""),
                         float(o.get("ofertante_rating", 5.0)),
                         o.get("direccion_ref", ""),

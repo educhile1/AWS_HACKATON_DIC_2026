@@ -241,12 +241,16 @@ export default function App() {
     }
   }, [autenticado, isArquitecto, sagemakerRaw, loading, contexto, activeScenarioId, puntoBusqueda, radioMetros, ejecutarSimulacion])
 
-  // WebSocket liviano `/ws/barrio`: solo recibe {event, resumen, entidad_id} y hace refetch con debounce
+  // WebSocket liviano `/ws/barrio`: solo recibe {event, resumen, entidad_id} y hace refetch con debounce.
+  // Si el backend no soporta WS (ej. HTTP API en AWS Lambda), tras 2 intentos fallidos sin conexión
+  // se detiene la reconexión para evitar ruido en consola y queda activo el polling cada 15s.
   useEffect(() => {
-    if (!autenticado) return undefined
+    if (!autenticado || import.meta.env.VITE_DISABLE_WS === 'true') return undefined
     let ws = null
     let reconnectTimer = null
     let disposed = false
+    let openedOnce = false
+    let failedAttempts = 0
 
     const wsUrl = API_BASE.replace(/^http/i, 'ws') + '/ws/barrio'
 
@@ -259,7 +263,11 @@ export default function App() {
         return
       }
 
-      ws.onopen = () => setWsConnected(true)
+      ws.onopen = () => {
+        openedOnce = true
+        failedAttempts = 0
+        setWsConnected(true)
+      }
 
       ws.onmessage = (event) => {
         try {
@@ -294,9 +302,12 @@ export default function App() {
 
       ws.onclose = () => {
         setWsConnected(false)
-        if (!disposed) {
-          reconnectTimer = setTimeout(connect, 3000)
+        if (disposed) return
+        if (!openedOnce) {
+          failedAttempts += 1
+          if (failedAttempts >= 2) return
         }
+        reconnectTimer = setTimeout(connect, 3000)
       }
 
       ws.onerror = () => setWsConnected(false)

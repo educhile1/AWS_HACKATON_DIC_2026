@@ -147,3 +147,49 @@ def test_exportador_aws_genera_artefactos_validos(client: TestClient, tmp_path: 
     r_ep = client.post("/api/export/aws-generar")
     assert r_ep.status_code == 200
     assert r_ep.json()["status"] == "ok"
+
+
+def test_sqlite_persiste_moderacion_y_export_sql_ejecutable(tmp_path: Path) -> None:
+    """SQLite persiste `moderacion_estado`, migra BD previa y el SQL exportado ejecuta sin errores."""
+    import sqlite3
+
+    db_file = tmp_path / "paridad_aws.db"
+    repo_sql = ComunidadSQLiteRepository(db_path=db_file)
+    oferta = repo_sql.registrar_oferta_alimento(
+        {
+            "titulo": "Lentejas verificadas Rekognition",
+            "ofertante_id": "usr-02",
+            "ofertante_nombre": "Carlos Riquelme",
+            "moderacion_estado": "aprobada_rekognition",
+            "disponible_hasta": "21:30",
+        }
+    )
+    repo_sql.registrar_vecino_a_salvo("emg-01", "usr-01", "Sra. Rosa Morales")
+
+    # Re-leer desde disco en una instancia nueva para asegurar persistencia real en SQLite
+    repo_reload = ComunidadSQLiteRepository(db_path=db_file)
+    ofertas = repo_reload.listar_ofertas_alimentos()
+    encontrada = next(o for o in ofertas if o["id"] == oferta["id"])
+    assert encontrada["moderacion_estado"] == "aprobada_rekognition"
+
+    # Exportar SQL y ejecutarlo íntegro sobre una base SQLite vacía para validar paridad de columnas/FK
+    estado = repo_reload.obtener_estado_completo()
+    manifest = exportar_bundle_aws(estado, output_dir=tmp_path / "exports_paridad")
+    sql_export = Path(manifest["artefactos"]["rds_aurora_postgres_seed"]).read_text(encoding="utf-8")
+    assert "moderacion_estado" in sql_export
+    assert "aprobada_rekognition" in sql_export
+    assert "vecinos_a_salvo_json" in sql_export
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("PRAGMA foreign_keys = ON;")
+    conn.executescript(sql_export)
+    row = conn.execute(
+        "SELECT moderacion_estado FROM ofertas_alimentos WHERE id = ?", (oferta["id"],)
+    ).fetchone()
+    assert row is not None and row[0] == "aprobada_rekognition"
+    emg_row = conn.execute(
+        "SELECT vecinos_a_salvo_json FROM emergencias WHERE id = 'emg-01'"
+    ).fetchone()
+    assert emg_row is not None and "Sra. Rosa Morales" in emg_row[0]
+    conn.close()
+

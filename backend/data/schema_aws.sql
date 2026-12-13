@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS ofertas_alimentos (
     precio_simbolico INTEGER NOT NULL DEFAULT 0,
     estado_alimento TEXT NOT NULL DEFAULT 'lista_para_servir',
     imagen_url TEXT DEFAULT '',
+    moderacion_estado TEXT NOT NULL DEFAULT 'aprobada_local',
     ofertante_nombre TEXT DEFAULT '',
     ofertante_rating DOUBLE PRECISION NOT NULL DEFAULT 5.0,
     direccion_ref TEXT DEFAULT '',

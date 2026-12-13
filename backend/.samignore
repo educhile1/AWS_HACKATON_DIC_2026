@@ -1,0 +1,20 @@
+# Excluir artefactos locales pesados al empaquetar AWS Lambda con `sam build`
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+tests/
+ml/dataset_comunidad.csv
+ml/modelo_comunitario.joblib
+data/nexovecinal.db
+data/nexovecinal.db-*
+data/comunidad_db.json
+uploads/alimentos/comida-*
+requirements-ml-local.txt
+requirements-dev.txt
+requirements-aws.txt
+.env
+.env.*
+*.log

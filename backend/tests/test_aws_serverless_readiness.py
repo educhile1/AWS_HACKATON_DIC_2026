@@ -191,3 +191,145 @@ def test_moderacion_rekognition_aprobacion_y_rechazo(
     assert r_bad.status_code == 400
     assert "rekognition" in r_bad.json()["detail"].lower()
 
+
+def test_presigned_urls_en_endpoints_mutantes_y_sin_s3_crudo(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ningún endpoint mutante devuelve `s3://...` crudo cuando `UPLOADS_BUCKET` está activo."""
+    monkeypatch.setenv("UPLOADS_BUCKET", "nexovecinal-privado-mut")
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+
+    class FakeS3Client:
+        def put_object(self, **kwargs):
+            return {"ETag": "fake"}
+
+        def generate_presigned_url(self, ClientMethod, Params, ExpiresIn):
+            return (
+                f"https://{Params['Bucket']}.s3.us-east-1.amazonaws.com/"
+                f"{Params['Key']}?X-Amz-Signature=presigned-ok"
+            )
+
+    class FakeRekClient:
+        def detect_moderation_labels(self, **kwargs):
+            return {"ModerationLabels": []}
+
+    class FakeBoto3:
+        @staticmethod
+        def client(service_name, region_name=None):
+            if service_name == "s3":
+                return FakeS3Client()
+            if service_name == "rekognition":
+                return FakeRekClient()
+            raise AssertionError(f"Servicio inesperado: {service_name}")
+
+    monkeypatch.setitem(sys.modules, "boto3", FakeBoto3)
+
+    valid_png = io.BytesIO(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01")
+    r_pub = client.post(
+        "/api/alimentos",
+        data={"titulo": "Pan de campo S3", "disponible_hasta": "22:00"},
+        files={"imagen": ("pan.png", valid_png, "image/png")},
+    )
+    assert r_pub.status_code == 200
+    oferta_id = r_pub.json()["oferta"]["id"]
+    assert r_pub.json()["oferta"]["moderacion_estado"] == "aprobada_rekognition"
+
+    # Al solicitar el alimento o reportar emergencia, el estado devuelto debe resolver s3:// -> https://
+    r_sol = client.post(
+        f"/api/alimentos/{oferta_id}/solicitar",
+        json={"solicitante_id": "usr-01", "solicitante_nombre": "Sra. Rosa Morales"},
+    )
+    assert r_sol.status_code == 200
+    assert "X-Amz-Signature=presigned-ok" in r_sol.json()["oferta"]["imagen_url"]
+    ofertas_estado = r_sol.json()["estado_comunidad"]["ofertas_alimentos"]
+    assert all(not (o.get("imagen_url") or "").startswith("s3://") for o in ofertas_estado)
+    assert any("X-Amz-Signature=presigned-ok" in (o.get("imagen_url") or "") for o in ofertas_estado)
+
+    r_emg = client.post(
+        "/api/emergencias",
+        json={"tipo": "robo", "descripcion": "Verificación de estado resuelto"},
+    )
+    assert r_emg.status_code == 200
+    ofertas_emg = r_emg.json()["estado_comunidad"]["ofertas_alimentos"]
+    assert all(not (o.get("imagen_url") or "").startswith("s3://") for o in ofertas_emg)
+
+
+def test_nexo_secret_dinamico_y_proteccion_endpoints_administrativos(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`NEXO_SECRET` firma dinámicamente y protege reiniciar/export/resolver/coordinar con 401."""
+    monkeypatch.setenv("NEXO_REQUIRE_AUTH", "true")
+    monkeypatch.setenv("NEXO_SECRET", "secreto-prod-super-seguro-de-prueba-32chars")
+
+    # Sin token, los 4 endpoints mutantes deben rechazar con 401
+    assert client.post("/api/demo/reiniciar").status_code == 401
+    assert client.post("/api/export/aws-generar").status_code == 401
+    assert client.post("/api/emergencias/emg-01/resolver").status_code == 401
+    assert (
+        client.post(
+            "/api/coordinar-accion",
+            json={
+                "accion_id": "acc-1",
+                "pilar": "Cuidado Mayor",
+                "titulo": "Visita",
+                "voluntario_nombre": "Camila Rojas",
+                "destinatario": "Sra. Rosa",
+                "mensaje_enviado": "Hola",
+            },
+        ).status_code
+        == 401
+    )
+
+    # Con login válido bajo el NEXO_SECRET dinámico
+    r_login = client.post(
+        "/api/auth/login",
+        json={"email": "carlos.cocina@barrio.cl", "pin": "1234"},
+    )
+    assert r_login.status_code == 200
+    token = r_login.json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    assert client.post("/api/emergencias/emg-01/resolver", headers=headers).status_code == 200
+    assert (
+        client.post(
+            "/api/coordinar-accion",
+            json={
+                "accion_id": "acc-1",
+                "pilar": "Cuidado Mayor",
+                "titulo": "Visita",
+                "voluntario_nombre": "Camila Rojas",
+                "destinatario": "Sra. Rosa",
+                "mensaje_enviado": "Hola",
+            },
+            headers=headers,
+        ).status_code
+        == 200
+    )
+
+    # Si rota NEXO_SECRET, el token firmado con el secreto anterior deja de ser válido
+    monkeypatch.setenv("NEXO_SECRET", "otro-secreto-distinto-rotado-32chars")
+    assert client.post("/api/demo/reiniciar", headers=headers).status_code == 401
+
+
+def test_artefactos_despliegue_sam_y_amplify_presentes() -> None:
+    """Verifica `.samignore`, `amplify.yml` y endurecimiento de `infra/template.yaml`."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    samignore = (root / "backend" / ".samignore").read_text(encoding="utf-8")
+    assert ".venv/" in samignore
+    assert "modelo_comunitario.joblib" in samignore
+    assert "nexovecinal.db" in samignore
+    assert "tests/" in samignore
+
+    amplify = (root / "amplify.yml").read_text(encoding="utf-8")
+    assert "appRoot: frontend" in amplify
+    assert "baseDirectory: dist" in amplify
+
+    template = (root / "infra" / "template.yaml").read_text(encoding="utf-8")
+    assert "NexoSecret:" in template
+    assert "NEXO_SECRET: !Ref NexoSecret" in template
+    assert "REKOGNITION_ENABLED: 'true'" in template
+    assert "AllowedOrigins: ['*']" not in template
+
+

@@ -10,14 +10,35 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import time
 from typing import Any
 
-SECRET = os.getenv("NEXO_SECRET", "nexovecinal-dev-secret-cambiar-en-produccion").encode("utf-8")
+logger = logging.getLogger(__name__)
+
+DEFAULT_DEV_SECRET = "nexovecinal-dev-secret-cambiar-en-produccion"
 TOKEN_TTL_SECONDS = 12 * 60 * 60
 PBKDF2_ITERATIONS = 60_000
 PBKDF2_SALT = b"nexovecinal-pin-salt"
+_WARNED_DEFAULT_SECRET = False
+
+
+def _get_secret() -> bytes:
+    """Lee `NEXO_SECRET` dinámicamente; alerta en logs si se exige auth con el secreto dev."""
+    global _WARNED_DEFAULT_SECRET
+    raw = os.getenv("NEXO_SECRET", "").strip()
+    if not raw:
+        if (
+            not _WARNED_DEFAULT_SECRET
+            and os.getenv("NEXO_REQUIRE_AUTH", "false").strip().lower() == "true"
+        ):
+            logger.warning(
+                "NEXO_REQUIRE_AUTH=true sin NEXO_SECRET configurado; define NEXO_SECRET en producción."
+            )
+            _WARNED_DEFAULT_SECRET = True
+        return DEFAULT_DEV_SECRET.encode("utf-8")
+    return raw.encode("utf-8")
 
 
 def hash_pin(pin: str) -> str:
@@ -48,7 +69,7 @@ def crear_token(usuario_id: str, ttl: int = TOKEN_TTL_SECONDS) -> str:
     payload = json.dumps(
         {"sub": usuario_id, "exp": int(time.time()) + ttl}, separators=(",", ":")
     ).encode("utf-8")
-    firma = hmac.new(SECRET, payload, hashlib.sha256).digest()
+    firma = hmac.new(_get_secret(), payload, hashlib.sha256).digest()
     return f"{_b64(payload)}.{_b64(firma)}"
 
 
@@ -60,7 +81,7 @@ def verificar_token(token: str | None) -> dict[str, Any] | None:
         payload_b64, firma_b64 = token.split(".", 1)
         payload = _unb64(payload_b64)
         firma = _unb64(firma_b64)
-        esperada = hmac.new(SECRET, payload, hashlib.sha256).digest()
+        esperada = hmac.new(_get_secret(), payload, hashlib.sha256).digest()
         if not hmac.compare_digest(firma, esperada):
             return None
         data = json.loads(payload.decode("utf-8"))
