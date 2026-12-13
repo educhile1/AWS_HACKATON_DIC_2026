@@ -38,6 +38,7 @@ flowchart LR
 - **`infra/template.yaml`:** Plantilla AWS SAM completa (`ApiGateway`, `Lambda`, `DynamoDB`, `S3 privado`, `Cognito`, `SageMaker`, `Bedrock`, `Rekognition`).
 - **Datos dummy dinámicos por hora:** Procedimientos almacenados PostgreSQL ([`backend/data/seed_dummy_procedures_postgres.sql`](backend/data/seed_dummy_procedures_postgres.sql)) + SQL/CLI SQLite local ([`backend/scripts/seed_dummy_db.py`](backend/scripts/seed_dummy_db.py)).
 - **Manual Técnico Completo (BD + Dummy + Uso Local + Despliegue AWS):** ver [docs/MANUAL_TECNICO_LOCAL_Y_AWS.md](docs/MANUAL_TECNICO_LOCAL_Y_AWS.md).
+- **Propuesta de Valor, Beneficios por Segmento y Guía PPT (Word + Markdown):** ver [docs/BarrioVivo_AI_Funcionalidades_Beneficios_y_PPT.docx](docs/BarrioVivo_AI_Funcionalidades_Beneficios_y_PPT.docx) y [docs/PROPUESTA_VALOR_Y_BENEFICIOS_BARRIOVIVO_AI.md](docs/PROPUESTA_VALOR_Y_BENEFICIOS_BARRIOVIVO_AI.md).
 - **Libreto de presentación (4 min 30 s):** ver [docs/GUION_DEMO.md](docs/GUION_DEMO.md).
 
 ---
