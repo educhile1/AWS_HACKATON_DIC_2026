@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Bell, History, LogOut, RotateCcw, Star, UserCheck, Volume2, VolumeX } from 'lucide-react'
 import { leerEnVozAlta } from '../../../utils/voz'
-import VitrinaMedallas, { BadgeRangoVecino } from '../VitrinaMedallas'
+import VitrinaMedallas, { BadgeRangoVecino, MiniMedallasFila } from '../VitrinaMedallas'
 
 export default function PerfilTab({
   usuarioActual,
@@ -61,6 +61,9 @@ export default function PerfilTab({
 
           <p className="mt-2.5 text-xs text-slate-600">{usuarioActual.descripcion}</p>
 
+          {/* Medallas compactas estilo Discord + barra fina de rango y XP */}
+          <VitrinaMedallas usuario={usuarioActual} comunidad={comunidad} />
+
           <div className="mt-3 space-y-2 text-xs">
             <div>
               <span className="font-bold text-rose-700">Necesita apoyo en: </span>
@@ -103,9 +106,6 @@ export default function PerfilTab({
           </div>
         </div>
       )}
-
-      {/* Rangos tipo juego y Medallas desbloqueables */}
-      {usuarioActual && <VitrinaMedallas usuario={usuarioActual} comunidad={comunidad} cols={2} />}
 
       {/* Preferencias de avisos y sonido */}
       <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2">
@@ -156,6 +156,7 @@ export default function PerfilTab({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <p className="truncate font-extrabold">{u.nombre}</p>
                     <BadgeRangoVecino usuario={u} comunidad={comunidad} compact />
+                    <MiniMedallasFila usuario={u} comunidad={comunidad} max={4} />
                     {u.es_demo && (
                       <span
                         className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
