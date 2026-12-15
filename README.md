@@ -7,6 +7,7 @@
 
 ## Tabla de Contenidos
 
+0. [Prerequisitos — Instalación desde Cero en Windows](#0-prerequisitos--instalación-desde-cero-en-windows)
 1. [El Problema y la Propuesta de Valor](#1-el-problema-y-la-propuesta-de-valor)
 2. [Funcionalidades Principales](#2-funcionalidades-principales)
 3. [Arquitectura AWS Serverless](#3-arquitectura-aws-serverless)
@@ -14,7 +15,7 @@
 5. [Modelo de Base de Datos (15 Tablas) y Datos Dummy Dinámicos por Hora](#5-modelo-de-base-de-datos-15-tablas-y-datos-dummy-dinámicos-por-hora)
 6. [Usuarios de Prueba (Demo Local)](#6-usuarios-de-prueba-demo-local)
 7. [Ejecución Local (PC y Teléfonos en la Misma Wi-Fi)](#7-ejecución-local-pc-y-teléfonos-en-la-misma-wi-fi)
-8. [Despliegue Completo en AWS (SAM + Lambda + Amplify + RDS)](#8-despliegue-completo-en-aws-sam--lambda--amplify--rds)
+8. [Despliegue Completo en AWS (Desde Cero)](#8-despliegue-completo-en-aws-desde-cero)
 9. [Referencia de API REST y WebSocket](#9-referencia-de-api-rest-y-websocket)
 10. [Variables de Entorno](#10-variables-de-entorno)
 11. [Seguridad, Privacidad y Accesibilidad](#11-seguridad-privacidad-y-accesibilidad)
@@ -158,6 +159,47 @@ Todos los usuarios ficticios están disponibles desde el menú desplegable **«U
 | `usr-08` | **Javier Muñoz** | `javier.vecino@barrio.cl` | Mandados, jardinería y emergencias | 🥈 Plata (Nv.2) |
 
 *(Todos los nombres, correos, teléfonos y coordenadas corresponden a datos ficticios de demostración).*
+
+---
+
+## 0. Prerequisitos — Instalación desde Cero en Windows
+
+Antes de ejecutar el proyecto en local o desplegarlo en AWS, verifica que tienes estas herramientas instaladas. Si alguna falta, instálalas en este orden.
+
+### Verificación rápida
+
+Abre PowerShell y ejecuta:
+```powershell
+python --version; node --version; npm --version; aws --version; sam --version
+```
+
+Resultado esperado: todas las herramientas responden con su versión. Si alguna dice "no se reconoce" o redirige a la Microsoft Store, instálala con los pasos de abajo.
+
+### 1. Python 3.11
+
+1. Descarga el instalador desde [python.org/downloads/release/python-3119](https://www.python.org/downloads/release/python-3119/) → **Windows installer (64-bit)**
+2. Ejecuta el instalador. **Crítico:** marca ✅ `Add Python to PATH` antes de hacer clic en Install
+3. Cierra y abre una nueva ventana de PowerShell
+4. Verifica: `python --version` → debe mostrar `Python 3.11.x`
+
+> **Nota Windows:** si `pip` es bloqueado por Windows App Control, usa siempre `python -m pip install ...` en vez de `pip.exe` directamente.
+
+### 2. AWS CLI
+
+1. Descarga el MSI desde [aws.amazon.com/cli](https://aws.amazon.com/cli/) → "Windows x86_64 MSI"
+2. Instala y cierra/abre PowerShell
+3. Verifica: `aws --version`
+
+### 3. SAM CLI
+
+1. Descarga el MSI desde [docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html)
+2. Instala y cierra/abre PowerShell
+3. Verifica: `sam --version`
+
+### 4. Node.js (ya instalado si ves v18+ en la verificación)
+
+1. Si falta, descarga desde [nodejs.org](https://nodejs.org/) → versión LTS
+2. Verifica: `node --version` y `npm --version`
 
 ---
 
