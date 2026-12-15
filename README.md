@@ -249,46 +249,154 @@ npm run dev -- --host 0.0.0.0 --port 5173
 
 ---
 
-## 8. Despliegue Completo en AWS (SAM + Lambda + Amplify + RDS)
+## 8. Despliegue Completo en AWS (Desde Cero)
 
-### 8.1 Backend Serverless (`infra/template.yaml`)
-- `backend/requirements.txt` mantiene únicamente el runtime liviano (`fastapi`, `uvicorn`, `pydantic`, `python-multipart`, `mangum`, `boto3`, `httpx`) y [`backend/.samignore`](backend/.samignore) excluye `.venv/`, `tests/`, `*.joblib`, datasets y `nexovecinal.db` para cumplir con holgura el límite de **250 MB** de AWS Lambda.
-- Incluye políticas IAM de mínimo privilegio (SageMaker endpoint específico, Bedrock foundation-model + inference-profile, Rekognition, S3 privado y DynamoDB).
+> **Prerequisitos completados:** Python 3.11, AWS CLI, SAM CLI y Node.js instalados (ver sección 0).  
+> **Región:** `us-east-1` (N. Virginia) — tiene disponibles Lambda, DynamoDB, S3, Bedrock Nova Lite, Rekognition y Amplify.
 
-```bash
+### Costos Estimados (Cuenta Nueva con Capa Gratuita)
+
+| Servicio | Uso en demo | Costo estimado/mes |
+| :--- | :--- | :--- |
+| AWS Lambda | < 1 M invocaciones/mes | **$0** (capa gratuita) |
+| Amazon DynamoDB | < 25 GB almacenamiento | **$0** (capa gratuita) |
+| Amazon S3 | Fotos de alimentos (~50 MB) | **~$0.01** |
+| Amazon Bedrock Nova Lite | ~$0.00015/llamada | **~$0.05–$0.10** |
+| Amazon Amplify Hosting | Build + hosting estático | **$0** (capa gratuita) |
+| Amazon Rekognition | < 1.000 imágenes/mes | **$0** (capa gratuita) |
+| **Total estimado** | | **< $1/mes** |
+
+> **Nota SageMaker:** El parámetro `SageMakerEndpointName` se deja **vacío** durante el despliegue. El sistema cae automáticamente al fallback heurístico en Python puro (`modo_ml: "live-fallback-heuristico"`), que funciona igual en la demo sin ningún costo adicional. Un endpoint SageMaker real costaría ~$0.10/hora mínimo siempre encendido.
+
+---
+
+### Paso 1 — Configurar credenciales AWS
+
+```powershell
+aws configure
+# AWS Access Key ID:     (crea una en la consola AWS → tu nombre de usuario → Security credentials → Access keys → Create access key → CLI)
+# AWS Secret Access Key: (misma página, cópiala antes de cerrar)
+# Default region name:   us-east-1
+# Default output format: json
+
+# Verificar que la conexión funciona:
+aws sts get-caller-identity
+# Debe mostrar tu AccountId, UserId y Arn
+```
+
+### Paso 2 — Habilitar Amazon Bedrock Nova Lite
+
+1. Ir a [console.aws.amazon.com/bedrock](https://console.aws.amazon.com/bedrock) (asegúrate de estar en región **us-east-1**, arriba a la derecha)
+2. Menú izquierdo → **Model access** → **Modify model access**
+3. Marcar ✅ **Amazon Nova Lite** → **Save changes**
+4. Esperar ~2 minutos hasta que el estado diga **Access granted**
+
+### Paso 3 — Construir el backend con SAM
+
+```powershell
+cd C:\Users\eduar\Documents\GitHub\AWS_HACKATON_DIC_2026
 sam build -t infra/template.yaml
+```
+
+Resultado esperado: `Build Succeeded` y carpeta `.aws-sam/build/` creada. SAM lee `backend/.samignore` y excluye `.venv/`, los modelos `.joblib`, la BD SQLite y los tests, manteniendo el paquete bajo 250 MB.
+
+### Paso 4 — Desplegar la infraestructura completa
+
+```powershell
 sam deploy --guided
-# Parámetros clave durante --guided:
-# - NexoSecret: cadena aleatoria >= 16 caracteres (NoEcho: true)
-# - CorsOrigins: URL de tu app en Amazon Amplify (ej. https://main.xxxx.amplifyapp.com)
-# - BedrockModelId: us.amazon.nova-lite-v1:0
-# - SageMakerEndpointName: nombre del endpoint (usa fallback heurístico si no está activo)
-# - DemoClockTime: '18:30' para demos 24/7 o '' para reloj real America/Santiago
 ```
 
-**Sincronizar ilustraciones base al bucket S3 privado:**
-```bash
+Responder así a cada pregunta:
+
+| Parámetro | Valor |
+| :--- | :--- |
+| Stack Name | `barriovivo-prod` |
+| AWS Region | `us-east-1` |
+| NexoSecret | Cadena aleatoria ≥ 16 chars, ej: `BarrioVivo2025SecretoDemo!` |
+| CorsOrigins | Dejar vacío por ahora (se actualiza en el Paso 8) |
+| BedrockModelId | `us.amazon.nova-lite-v1:0` |
+| SageMakerEndpointName | *(dejar vacío — usa fallback heurístico automáticamente)* |
+| DemoClockTime | `18:30` |
+| DisableDemoUsers | `false` |
+| Confirm changes before deploy | `y` |
+| Allow SAM CLI IAM role creation | `y` |
+| Save arguments to samconfig.toml | `y` |
+
+SAM crea en paralelo: Lambda, API Gateway (HTTP API), DynamoDB (6 tablas), S3 (bucket privado), Cognito User Pool y todos los roles IAM. Al terminar, muestra los **Outputs** de CloudFormation. Copiar:
+- `NexoVecinalApiUrl` — URL pública del backend
+- `AlimentosBucketName` — nombre del bucket S3
+
+### Paso 5 — Verificar el backend
+
+```powershell
+# Reemplaza <API_URL> con el valor de NexoVecinalApiUrl (incluye la barra final)
+curl https://<API_URL>/health
+# Esperado: {"status":"ok",...}
+
+curl https://<API_URL>/api/auth/demo-users
+# Esperado: lista con los 8 usuarios demo
+```
+
+### Paso 6 — Subir imágenes de ejemplo a S3
+
+```powershell
 aws s3 sync backend/uploads/alimentos/ s3://<AlimentosBucketName>/alimentos/
+# Verificar:
+aws s3 ls s3://<AlimentosBucketName>/alimentos/
 ```
 
-### 8.2 Frontend en Amazon Amplify Hosting (`amplify.yml`)
-1. Conecta este repositorio en **Amazon Amplify** (detectará automáticamente [`amplify.yml`](amplify.yml) con `appRoot: frontend` y `baseDirectory: dist`).
-2. Configura las variables de entorno en Amplify (ver [`frontend/.env.example`](frontend/.env.example)):
-   - `VITE_API_URL`: output `NexoVecinalApiUrl` de `sam deploy`.
-   - `VITE_DISABLE_WS`: `true` (activa polling limpio cada 15 s sobre HTTP API sin intentos WebSocket).
-3. Agrega la regla **Rewrites and redirects** obligatoria para rutas SPA (`/login`, `/arquitecto`):
-   - **Source:** `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json)$)([^.]+$)/>`
-   - **Target:** `/index.html` · **Type:** `200 (Rewrite)`
+### Paso 7 — Desplegar el frontend en Amazon Amplify
 
-### 8.3 Exportación a RDS / DynamoDB / Cognito / S3
-```bash
-python backend/scripts/export_to_aws.py
-# Genera en infra/exports/:
-# - rds_aurora_postgres_seed.sql
-# - dynamodb_batch_write.json
-# - cognito_users_import.csv
-# - s3_uploads_manifest.json
-# - aws_migration_manifest.json
+1. Ir a [console.aws.amazon.com/amplify](https://console.aws.amazon.com/amplify) → **New app** → **Host web app**
+2. Elegir **GitHub** → autorizar → seleccionar repositorio `AWS_HACKATON_DIC_2026` → rama `main`
+3. Amplify detecta [`amplify.yml`](amplify.yml) automáticamente — no cambiar nada en la configuración de build
+4. En **Environment variables** agregar:
+   - `VITE_API_URL` = valor de `NexoVecinalApiUrl` del Paso 4
+   - `VITE_DISABLE_WS` = `true`
+5. **Save and deploy** — esperar ~3–5 minutos
+6. Copiar la URL generada (ej. `https://main.xxxx.amplifyapp.com`)
+7. En **Rewrites and redirects** → **Add rule** (obligatorio para que `/login` y `/arquitecto` funcionen al recargar):
+   - **Source address:** `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json)$)([^.]+$)/>`
+   - **Target address:** `/index.html`
+   - **Type:** `200 (Rewrite)`
+
+### Paso 8 — Actualizar CORS con la URL real de Amplify
+
+```powershell
+# Reemplaza la URL con la de tu app en Amplify
+sam deploy --parameter-overrides CorsOrigins=https://main.xxxx.amplifyapp.com
+```
+
+Esto re-despliega solo los parámetros cambiados sin borrar datos.
+
+### Paso 9 — Cargar datos demo en DynamoDB
+
+```powershell
+# Genera los 59 registros dummy dinámicos adaptados a la hora actual
+python backend/scripts/seed_dummy_db.py --sync-json --export-aws
+
+# Carga en DynamoDB
+aws dynamodb batch-write-item --request-items file://infra/exports/dynamodb_batch_write.json
+```
+
+### Paso 10 — Verificar la app completa
+
+Abrir `https://main.xxxx.amplifyapp.com` y verificar:
+- Login con `carlos.cocina@barrio.cl` / PIN `1234`
+- Mapa con vecinos y ofertas de comida vigentes
+- Ir a `/arquitecto` → **Ejecutar flujo completo de demo** → el badge de Bedrock debe mostrar **LIVE** y la llamada a Nova Lite devuelve un mensaje comunitario real
+
+### Ver logs en tiempo real
+
+```powershell
+sam logs -n NexoVecinalApiFunction --stack-name barriovivo-prod --tail
+```
+
+### Eliminar todos los recursos al finalizar
+
+```powershell
+aws s3 rm s3://<AlimentosBucketName> --recursive
+sam delete --stack-name barriovivo-prod
 ```
 
 ---
@@ -414,3 +522,21 @@ AWS_HACKATON_DIC_2026/
 - **[Manual Técnico Integral (Local + AWS + Modelo BD + SPs)](docs/MANUAL_TECNICO_LOCAL_Y_AWS.md)**
 - **[Documento Word de Funcionalidades, Beneficios y Guía PPT (.docx)](docs/BarrioVivo_AI_Funcionalidades_Beneficios_y_PPT.docx)** · **[Versión Markdown](docs/PROPUESTA_VALOR_Y_BENEFICIOS_BARRIOVIVO_AI.md)**
 - **[Guion Oficial de Presentación (4 min 30 s)](docs/GUION_DEMO.md)**
+
+---
+
+## Troubleshooting — Errores Frecuentes
+
+| Síntoma | Causa | Solución |
+| :--- | :--- | :--- |
+| `python` redirige a Microsoft Store | Python no instalado o no en PATH | Instalar desde python.org marcando ✅ `Add Python to PATH`, luego abrir PowerShell nuevo |
+| `aws` no se reconoce en PowerShell | AWS CLI no instalado | Instalar el MSI desde aws.amazon.com/cli y abrir PowerShell nuevo |
+| `sam` no se reconoce en PowerShell | SAM CLI no instalado | Instalar el MSI desde la guía oficial de SAM CLI y abrir PowerShell nuevo |
+| `AccessDeniedException` al llamar Bedrock | Modelo no habilitado en la cuenta | Ir a Bedrock → Model access → habilitar **Amazon Nova Lite** → esperar "Access granted" |
+| `Retiro finalizado` en comidas demo | La hora local superó `disponible_hasta` del seed | Ejecutar `python backend/scripts/seed_dummy_db.py` o definir `NEXO_HORA_DEMO=18:30` |
+| Error 401 al crear/editar en AWS | `NEXO_REQUIRE_AUTH=true` sin sesión activa | Iniciar sesión en `/login` para obtener el Bearer Token |
+| Error 403 al aceptar un match | Usuario logueado es el solicitante, no el ofertante | Usar otra pestaña/incógnito con la cuenta del ofertante para aceptar |
+| 404 al recargar `/arquitecto` en Amplify | Falta la regla SPA Rewrite en Amplify | Configurar la regla `200 (Rewrite)` → `/index.html` del Paso 7 |
+| Límite 250 MB en `sam build` | `.venv/` o `.joblib` incluidos en el paquete | Verificar que existe `backend/.samignore` antes de ejecutar `sam build` |
+| Bloqueo de `pip.exe` en Windows | Política Windows App Control / Smart App Control | Usar siempre `python -m pip install ...` en vez de `pip.exe` directamente |
+| Puerto 8000 o 5173 ocupado en local | Instancia previa corriendo en segundo plano | `taskkill /F /T /PID <PID>` o usar `$env:API_PORT=8001` antes de `.\start_local.ps1` |

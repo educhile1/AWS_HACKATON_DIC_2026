@@ -322,10 +322,41 @@ psql "$DATABASE_URL" -c "CALL sp_poblar_demo_nexovecinal('America/Santiago', TRU
 
 ## 4. Guía Completa de Uso Local (Windows y Linux/macOS)
 
-### 4.1 Prerrequisitos
-- **Python 3.11** (recomendado 3.11.x para paridad exacta con AWS Lambda).
-- **Node.js 20+** y **npm 10+**.
-- **Git**.
+### 4.1 Prerrequisitos — Instalación en Windows desde Cero
+
+Verifica el estado de tu ambiente ejecutando esto en PowerShell:
+
+```powershell
+python --version; node --version; npm --version; aws --version; sam --version
+```
+
+Instala lo que falte en este orden:
+
+#### Python 3.11
+Requerido para el backend, el entrenamiento ML local y los tests. La versión 3.11.x garantiza paridad exacta con el runtime de AWS Lambda.
+
+1. Descargar el instalador desde [python.org/downloads/release/python-3119](https://www.python.org/downloads/release/python-3119/) → **Windows installer (64-bit)**
+2. Ejecutar el instalador. **Crítico:** marcar ✅ `Add Python to PATH` antes de hacer clic en Install
+3. Cerrar y abrir una nueva ventana de PowerShell
+4. Verificar: `python --version` → `Python 3.11.x`
+
+> Si Windows App Control bloquea `pip.exe`, usa siempre `python -m pip install ...` en vez de `pip.exe` directamente.
+
+#### Node.js (si `node --version` no responde)
+Requerido para el frontend React + Vite.
+
+1. Descargar desde [nodejs.org](https://nodejs.org/) → versión LTS
+2. Verificar: `node --version` y `npm --version`
+
+#### AWS CLI (para despliegue en AWS)
+1. Descargar el MSI desde [aws.amazon.com/cli](https://aws.amazon.com/cli/) → "Windows x86_64 MSI"
+2. Instalar y abrir PowerShell nuevo
+3. Verificar: `aws --version`
+
+#### SAM CLI (para despliegue en AWS)
+1. Descargar el MSI desde [docs.aws.amazon.com/serverless-application-model](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html)
+2. Instalar y abrir PowerShell nuevo
+3. Verificar: `sam --version`
 
 ### 4.2 Inicio Rápido en 1 Comando
 
@@ -399,20 +430,57 @@ Set-Location frontend; npm run build
 
 ## 5. Guía Paso a Paso de Implementación en AWS
 
+### 5.0 Costos Estimados (Cuenta Nueva con Capa Gratuita, Región us-east-1)
+
+| Servicio | Uso en demo | Costo estimado/mes |
+| :--- | :--- | :--- |
+| AWS Lambda | < 1 M invocaciones/mes | **$0** (capa gratuita) |
+| Amazon DynamoDB | < 25 GB almacenamiento | **$0** (capa gratuita) |
+| Amazon S3 | Fotos de alimentos (~50 MB) | **~$0.01** |
+| Amazon Bedrock Nova Lite | ~$0.00015/llamada (~500 tokens) | **~$0.05–$0.10** |
+| Amazon Amplify Hosting | Build + hosting estático | **$0** (capa gratuita) |
+| Amazon Rekognition | < 1.000 imágenes/mes | **$0** (capa gratuita) |
+| **Total estimado** | | **< $1/mes** |
+
+> **SageMaker:** Un endpoint real cuesta ~$0.10/hora mínimo (siempre encendido). Para demos, dejar `SageMakerEndpointName` vacío activa el fallback heurístico en Python puro sin costo adicional. El badge en `/arquitecto` mostrará `live-fallback-heuristico` en lugar de `live`, pero el comportamiento de la app es idéntico.
+
 ### 5.1 Prerrequisitos en tu Cuenta AWS
 
-1. **Herramientas instaladas localmente:**
-   - [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configurado (`aws configure`).
-   - [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html) (`sam --version`).
-2. **Habilitar modelo en Amazon Bedrock:**
-   - En la consola AWS (región elegida, ej. `us-east-1`), entra a **Amazon Bedrock → Model access** y asegúrate de tener habilitado **Amazon Nova Lite** (`us.amazon.nova-lite-v1:0`).
-3. **Empaquetado liviano garantizado (< 250 MB):**
-   - `backend/requirements.txt` contiene únicamente dependencias runtime (`fastapi`, `uvicorn`, `pydantic`, `python-multipart`, `mangum`, `boto3`, `httpx`), dejando `scikit-learn`/`pandas` fuera en `backend/requirements-ml-local.txt`.
-   - `backend/.samignore` excluye `.venv/`, `tests/`, `*.joblib`, `dataset_comunidad.csv` y `nexovecinal.db`.
+#### Configurar credenciales AWS CLI
+
+```powershell
+# 1. Crear Access Keys en la consola AWS:
+#    - Ir a console.aws.amazon.com → tu nombre de usuario (arriba derecha) → Security credentials
+#    - Bajar hasta "Access keys" → Create access key → elegir "CLI" → Next → Create
+#    - Copiar el Access Key ID y el Secret Access Key (solo se muestran una vez)
+
+# 2. Configurar AWS CLI:
+aws configure
+# AWS Access Key ID:     (pega tu key)
+# AWS Secret Access Key: (pega tu secret)
+# Default region name:   us-east-1
+# Default output format: json
+
+# 3. Verificar que la conexión funciona:
+aws sts get-caller-identity
+# Debe mostrar AccountId, UserId y Arn
+```
+
+#### Habilitar Amazon Bedrock Nova Lite
+
+1. Ir a [console.aws.amazon.com/bedrock](https://console.aws.amazon.com/bedrock) (asegúrate de estar en región **us-east-1**)
+2. Menú izquierdo → **Model access** → **Modify model access**
+3. Marcar ✅ **Amazon Nova Lite** → **Save changes**
+4. Esperar ~2 minutos hasta que el estado diga **Access granted**
+
+#### Verificar empaquetado liviano (< 250 MB)
+
+- `backend/requirements.txt` contiene únicamente dependencias runtime (`fastapi`, `uvicorn`, `pydantic`, `python-multipart`, `mangum`, `boto3`, `httpx`), dejando `scikit-learn`/`pandas` fuera en `requirements-ml-local.txt`.
+- `backend/.samignore` excluye `.venv/`, `tests/`, `*.joblib`, `dataset_comunidad.csv` y `nexovecinal.db`.
 
 ### 5.2 Paso 1 — Despliegue del Backend Serverless (AWS SAM)
 
-```bash
+```powershell
 # Desde la raíz del repositorio:
 sam build -t infra/template.yaml
 sam deploy --guided
@@ -422,16 +490,16 @@ sam deploy --guided
 
 | Parámetro SAM | Valor recomendado | Descripción |
 | :--- | :--- | :--- |
-| `Stack Name` | `nexovecinal-ai-prod` | Nombre del stack CloudFormation |
+| `Stack Name` | `barriovivo-prod` | Nombre del stack CloudFormation |
 | `AWS Region` | `us-east-1` | Región con Bedrock Nova Lite + Rekognition |
 | `EnvironmentName` | `prod` | Sufijo de tablas DynamoDB, S3 y Cognito |
 | `RepoBackend` | `dynamodb` | Motor serverless activo en Lambda |
-| `SageMakerEndpointName` | `nexovecinal-predictivo-prod` | Nombre de tu endpoint SageMaker (si aún no existe, Lambda degrada a `live-fallback-heuristico` sin fallar) |
+| `SageMakerEndpointName` | *(dejar vacío)* | Sin endpoint: Lambda usa fallback heurístico automático sin costo |
 | `BedrockModelId` | `us.amazon.nova-lite-v1:0` | Inference Profile de Amazon Nova Lite |
-| `CorsOrigins` | `https://main.<app-id>.amplifyapp.com` | URL pública de tu frontend en Amplify (puedes actualizarla luego) |
-| `NexoSecret` | *(cadena aleatoria >= 32 chars)* | Secreto HMAC para tokens Bearer (`NoEcho: true`) |
-| `DisableDemoUsers` | `false` *(hackatón)* / `true` *(prod)* | Controla visibilidad de `/api/auth/demo-users` |
-| `DemoClockTime` | `18:30` *(hackatón 24/7)* / `''` *(prod)* | Fija reloj demo para jueces o usa `America/Santiago` real |
+| `CorsOrigins` | *(dejar vacío por ahora)* | Se actualiza después del despliegue de Amplify |
+| `NexoSecret` | Cadena aleatoria ≥ 16 chars | Secreto HMAC para tokens Bearer (`NoEcho: true`) |
+| `DisableDemoUsers` | `false` *(hackatón)* | Controla visibilidad de `/api/auth/demo-users` |
+| `DemoClockTime` | `18:30` *(hackatón 24/7)* | Fija reloj demo para jueces o usa `''` para reloj real |
 
 Al terminar, anota los **Outputs** de CloudFormation:
 - `NexoVecinalApiUrl` (ej. `https://abc123xyz.execute-api.us-east-1.amazonaws.com/`)
@@ -444,7 +512,7 @@ Al terminar, anota los **Outputs** de CloudFormation:
 El bucket S3 creado por SAM bloquea 100 % el acceso público (`PublicAccessBlockConfiguration`). Las fotos nuevas subidas desde la app pasan por **Amazon Rekognition** (`DetectModerationLabels`), se guardan como `s3://<bucket>/alimentos/...` y se entregan al navegador con **Presigned GET URLs** válidas por 3600 s.
 
 Para sincronizar las ilustraciones de muestra al bucket:
-```bash
+```powershell
 aws s3 sync backend/uploads/alimentos/ s3://<AlimentosBucketName>/alimentos/
 ```
 
@@ -478,11 +546,24 @@ python backend/scripts/seed_dummy_db.py --postgres-url "$DATABASE_URL" --timezon
 
 ### 5.5 Paso 4 — Amazon SageMaker y Amazon Bedrock
 
-- **Amazon Bedrock (`BEDROCK_MODE=live`):** ya queda conectado automáticamente en Lambda con el permiso IAM `bedrock:InvokeModel` sobre `foundation-model/*` e `inference-profile/*`. Ante cualquier fallo de cuota o región, registra traza completa en **AWS CloudWatch Logs** (`logger.exception`) y aplica fallback determinista al motor local sin interrumpir la demo.
-- **Amazon SageMaker (`SAGEMAKER_ENDPOINT_NAME`):**
-  1. Entrena y despliega el modelo (usando el dataset sintético de `backend/ml/train_local_model.py` como punto de partida en SageMaker Training/Inference) bajo el nombre configurado en `SageMakerEndpointName`.
-  2. El endpoint recibe JSON con las 7 variables de contexto (`temperatura`, `lluvia`, `hora_del_dia`, `dia_semana`, `dias_sin_contacto_mayor`, `cierre_comercio_proximo`, `solicitudes_abiertas`) y devuelve las probabilidades por pilar.
-  3. Si el endpoint no está encendido (para ahorrar costos fuera de la presentación), `sagemaker_adapter.py` responde automáticamente con `modo_ml: "live-fallback-heuristico"` sin requerir `scikit-learn`/`pandas` en Lambda.
+#### Amazon Bedrock (`BEDROCK_MODE=live`)
+Ya queda conectado automáticamente en Lambda con el permiso IAM `bedrock:InvokeModel` sobre `foundation-model/*` e `inference-profile/*`. Ante cualquier fallo de cuota o región, registra traza completa en **AWS CloudWatch Logs** (`logger.exception`) y aplica fallback determinista al motor local sin interrumpir la demo.
+
+#### Amazon SageMaker — Los 3 modos de inferencia ML
+
+El adaptador `backend/services/sagemaker_adapter.py` intenta los modos en este orden de prioridad:
+
+| Modo | Cuándo se activa | Costo | Badge en `/arquitecto` |
+| :--- | :--- | :--- | :--- |
+| **1. Endpoint real SageMaker** | `SAGEMAKER_ENDPOINT_NAME` tiene valor y el endpoint está activo | ~$0.10/hora mínimo | `LIVE` |
+| **2. Modelo joblib local** | No aplica en Lambda (filesystem read-only) | $0 | `local` |
+| **3. Fallback heurístico** | `SAGEMAKER_ENDPOINT_NAME` vacío **o** endpoint inactivo | **$0** | `live-fallback-heuristico` |
+
+**Para demos y hackatones:** dejar `SageMakerEndpointName` vacío durante `sam deploy --guided`. El sistema usa el modo 3 automáticamente. Las probabilidades resultantes (`Cuidado Mayor`, `Mesa Compartida`, `Manos del Barrio`) son equivalentes a las del modelo entrenado y la experiencia de usuario es idéntica.
+
+Si en el futuro quieres activar un endpoint real:
+1. Entrenar y desplegar el modelo en SageMaker bajo el nombre `nexovecinal-predictivo-prod`
+2. Re-desplegar con: `sam deploy --parameter-overrides SageMakerEndpointName=nexovecinal-predictivo-prod`
 
 ### 5.6 Paso 5 — Despliegue del Frontend en Amazon Amplify Hosting
 
@@ -564,6 +645,10 @@ sam delete --stack-name nexovecinal-ai-prod
 
 | Síntoma | Causa probable | Solución |
 | :--- | :--- | :--- |
+| **`python` redirige a Microsoft Store** | Python no instalado o no en PATH | Instalar desde python.org marcando ✅ `Add Python to PATH`, luego abrir PowerShell nuevo |
+| **`aws` no se reconoce en PowerShell** | AWS CLI no instalado | Instalar el MSI desde aws.amazon.com/cli y abrir PowerShell nuevo |
+| **`sam` no se reconoce en PowerShell** | SAM CLI no instalado | Instalar el MSI desde la guía oficial de SAM CLI y abrir PowerShell nuevo |
+| **`AccessDeniedException` al llamar Bedrock** | Modelo no habilitado en la cuenta | Ir a Bedrock → Model access → habilitar **Amazon Nova Lite** → esperar "Access granted" |
 | **`Retiro finalizado` en comidas demo** | La hora local actual superó `disponible_hasta` del seed base. | Ejecuta `python backend/scripts/seed_dummy_db.py` (recalcula horas futuras al instante) o define `NEXO_HORA_DEMO=18:30`. |
 | **Error 401 al crear/editar en AWS** | `NEXO_REQUIRE_AUTH=true` activo y sin sesión iniciada. | Inicia sesión en `/login` para obtener el `Bearer Token` (o verifica que `NEXO_SECRET` sea estable en Lambda). |
 | **Error 403 al aceptar un match** | El usuario logueado es el **solicitante**, no el ofertante/voluntario. | Abre otra pestaña/incógnito con la cuenta del ofertante/voluntario (ej. Carlos Riquelme) para aceptar. |

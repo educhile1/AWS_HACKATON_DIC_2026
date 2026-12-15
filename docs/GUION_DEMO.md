@@ -5,6 +5,23 @@
 
 ---
 
+## Checklist Pre-Demo (5 minutos antes de presentar)
+
+Verifica cada punto antes de pararte frente a los jueces:
+
+- [ ] `curl https://<API_URL>/health` responde `{"status":"ok"}`
+- [ ] Abrir `/arquitecto` → el badge de Bedrock muestra **LIVE** (no LOCAL)
+- [ ] Abrir `/login` → el menú "Usuarios de prueba" despliega los 8 perfiles
+- [ ] Si los datos de comida están vencidos, re-sembrar:
+  ```powershell
+  aws dynamodb batch-write-item --request-items file://infra/exports/dynamodb_batch_write.json
+  ```
+- [ ] Tener dos ventanas abiertas: una como **Rosa Morales** y otra (incógnito) como **Carlos Riquelme**
+- [ ] Vista móvil lista: DevTools → `Ctrl+Shift+M` → iPhone SE (375×667)
+- [ ] Bedrock Nova Lite en [consola Bedrock](https://console.aws.amazon.com/bedrock) → Model access → estado **Access granted**
+
+---
+
 ## 0:00 – 0:45 · El Dolor Comunitario y la Propuesta del Reto 1
 - **Mensaje clave:** En nuestros barrios existen adultos mayores aislados, comercios que pierden comida fresca al cierre y vecinos con herramientas u oficios dispuestos a ayudar. El problema no es la falta de solidaridad, es la **descoordinación en tiempo real**.
 - **Conexión técnica Reto 1:** Si un modelo predictivo arroja `prob_asistencia_mayor = 0.99`, ese número crudo no dice *a quién*, *a cuántos metros* ni *cómo hablarle* a una persona mayor. **BarrioVivo AI** conecta **Amazon SageMaker** (predicción de riesgo y demanda) con **Amazon Bedrock** (emparejamiento explicable, mensajes humanos y protocolos) sobre una experiencia móvil tipo **Uber / Uber Eats**.
